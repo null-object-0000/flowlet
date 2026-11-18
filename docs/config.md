@@ -404,7 +404,7 @@ Bearer，Anthropic-compatible 使用 `x-api-key`。模型只能从标准 OpenAI 
 `responses`（仅无状态透传），不支持 Anthropic。模型列表为 `GET /v1/models`，
 Bearer 鉴权；账号级 Base URL 覆盖同时用于测试连接、模型同步和代理。
 默认主模型 `gpt-6.1-sol`，小模型 `gpt-6-luna`；模型白名单还包括
-`gpt-6.1-terra`、`gpt-6-astra`、`gpt-6-sol`。仍须拉取模型列表并显式勾选，
+`gpt-6.2-sol`、`gpt-6.2-astra`、`gpt-6.1-terra`、`gpt-6-astra`、`gpt-6-sol`。仍须拉取模型列表并显式勾选，
 只为列表实际返回的选中模型生成直连路由；同一规范模型的多账号/多变体形成候选池，
 按请求协议与渠道声明匹配，不再要求渠道同时支持 OpenAI 和 Anthropic，
 Anthropic 请求不会落到 ChatGPT API。
@@ -577,6 +577,7 @@ Provider 固定发这个官方名），`deepseek-v4-flash-0731` → `deepseek-v4
 
 ```jsonc
 "default_exposed_models": {
+  "openai-api": ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"],
   "longcat": ["LongCat-2.0", "LongCat-2.5"],
   "deepseek": ["deepseek-v4-flash", "deepseek-v4.1-flash", "deepseek-v4-flash-vision-exp", "deepseek-v4-pro"],
   "kimi": ["kimi-k3.1-pro", "kimi-k3", "kimi-k2.7-code"],
@@ -600,6 +601,12 @@ LongCat 同时登记 `LongCat-2.0` 与 `LongCat-2.5`，两者是独立模型身�
 [腾讯 Hy4 flash](https://www.tencent.com/tencent-launches-hy4-flash-to-power-high-speed-cost-efficient-ai-deployment-for-everyday-workflows/)、
 [千问 Qwen4-Max](https://help.aliyun.com/en/model-studio/qwen4-max)、
 [Moonshot Kimi-K3.1-Pro](https://huggingface.co/moonshotai/Kimi-K3.1-Pro)。
+
+`gpt-6.2-sol`、`gpt-6.2-astra` 是独立规范模型，不作为 `gpt-6.1-*` 的别名。
+官方归属为 OpenAI，规格、图片/PDF 能力与 USD 基准价继续读取本地 `models-dev.json`
+的 `openai` provider；目录缺失时不复制 6.1 型号数据。发布参考：
+[GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)、
+[GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra)。
 
 **行为**：
 

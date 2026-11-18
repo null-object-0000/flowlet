@@ -86,6 +86,8 @@ describe("mergeDefaultRoutes", () => {
   } as ChannelPreset;
 
   it.each([
+    ["gpt-6.2-sol", "openai/gpt-6.2-sol"],
+    ["gpt-6.2-astra", "openai/gpt-6.2-astra"],
     ["hy4", "tencent/hy4"],
     ["hy4-flash", "tencent/hy4-flash"],
     ["qwen4-max", "qwen/qwen4-max"],

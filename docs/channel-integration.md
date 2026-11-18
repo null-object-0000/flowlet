@@ -210,15 +210,17 @@ ChatGPT API 的最终网络错误日志及重连告警记录底层原因链，�
 余额仅支持手动维护，账号编辑页提供官方账单页链接。该渠道不创建浏览器采集窗口，
 不保存或使用控制台登录状态，不自动同步余额、赠送额度或到期时间。
 
-2026-10-30 核实的官方来源：
+2026-11-18 核实的官方来源：
 - [订阅 API 额度与领取条件](https://developers.openai.com/api/docs/guides/chatgpt-api-credits)
+- [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)
+- [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra)
 - [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol)
 - [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra)
 - [GPT-6 Astra](https://developers.openai.com/api/docs/models/gpt-6-astra)
 - [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol)
 - [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)
 
-这五个模型登记在全局目录，规格和价格取本地 models.dev 的 OpenAI 目录。
+这七个模型登记在全局目录，规格和价格取本地 models.dev 的 OpenAI 目录。
 实际可用性仍取决于用户项目 `/models` 的返回及显式选择。Responses 仅沿用 Flowlet
 的无状态边界；工具调用的协议约束、额度领取与升级行为见 `docs/config.md`。
 测试仅使用本地 mock，不调用付费推理。

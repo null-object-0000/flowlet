@@ -351,7 +351,7 @@
       }
     ],
     "default_exposed_models": {
-      "openai-api": ["gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"],
+      "openai-api": ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"],
       "longcat": ["LongCat-2.0", "LongCat-2.5"],
       "deepseek": ["deepseek-v4-flash", "deepseek-v4.1-flash", "deepseek-v4-flash-vision-exp", "deepseek-v4-pro"],
       "kimi": ["kimi-k3.1-pro", "kimi-k3", "kimi-k2.7-code"],

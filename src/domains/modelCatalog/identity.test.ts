@@ -13,8 +13,11 @@ import {
 
 describe("model identity catalog", () => {
   it("provides the complete supported-model whitelist without duplicates", () => {
-    expect(FLOWLET_SUPPORTED_MODELS).toHaveLength(34);
-    expect(new Set(FLOWLET_SUPPORTED_MODELS.map((model) => model.toLowerCase())).size).toBe(34);
+    expect(FLOWLET_SUPPORTED_MODELS).toHaveLength(36);
+    expect(new Set(FLOWLET_SUPPORTED_MODELS.map((model) => model.toLowerCase())).size).toBe(36);
+    expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.2-sol");
+    expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.2-astra");
+    expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.1-sol");
     expect(FLOWLET_SUPPORTED_MODELS).toContain("LongCat-2.0");
     expect(FLOWLET_SUPPORTED_MODELS).toContain("LongCat-2.5");
     expect(FLOWLET_SUPPORTED_MODELS).toContain("deepseek-v4-flash");
@@ -31,6 +34,15 @@ describe("model identity catalog", () => {
   });
 
   it("derives owner defaults and models-cn providers from the same identity", () => {
+    expect(DEFAULT_EXPOSED_MODELS_BY_CHANNEL["openai-api"]).toEqual([
+      "gpt-6.2-sol",
+      "gpt-6.2-astra",
+      "gpt-6.1-sol",
+      "gpt-6.1-terra",
+      "gpt-6-astra",
+      "gpt-6-sol",
+      "gpt-6-luna",
+    ]);
     expect(DEFAULT_EXPOSED_MODELS_BY_CHANNEL.longcat).toEqual(["LongCat-2.0", "LongCat-2.5"]);
     expect(officialChannelIdForModel("meituan/LONGCAT-2.5")).toBe("longcat");
     expect(modelsCnProviderIdForModel("LongCat-2.5")).toBe("longcat");
@@ -72,6 +84,8 @@ describe("model identity catalog", () => {
   });
 
   it.each([
+    ["gpt-6.2-sol", "openai", "openai-api", "openai"],
+    ["gpt-6.2-astra", "openai", "openai-api", "openai"],
     ["hy4", "tencent", "hunyuan", "tencent-hunyuan"],
     ["hy4-flash", "tencent", "hunyuan", "tencent-hunyuan"],
     ["qwen4-max", "qwen", "qwen", "qwen-cn"],

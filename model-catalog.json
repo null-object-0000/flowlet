@@ -1,6 +1,8 @@
 {
   "schemaVersion": 1,
   "models": [
+    {"id": "gpt-6.2-sol", "ownerChannelId": "openai-api", "officialOwnerName": "OpenAI", "modelsCnProviderId": "openai", "aliases": []},
+    {"id": "gpt-6.2-astra", "ownerChannelId": "openai-api", "officialOwnerName": "OpenAI", "modelsCnProviderId": "openai", "aliases": []},
     {"id": "gpt-6.1-sol", "ownerChannelId": "openai-api", "officialOwnerName": "OpenAI", "modelsCnProviderId": "openai", "aliases": []},
     {"id": "gpt-6.1-terra", "ownerChannelId": "openai-api", "officialOwnerName": "OpenAI", "modelsCnProviderId": "openai", "aliases": []},
     {"id": "gpt-6-astra", "ownerChannelId": "openai-api", "officialOwnerName": "OpenAI", "modelsCnProviderId": "openai", "aliases": []},

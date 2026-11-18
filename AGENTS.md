@@ -330,6 +330,8 @@ Channel
 Flowlet 支持的模型（全局白名单，不按渠道区分）：
 
 ```text
+- gpt-6.2-sol
+- gpt-6.2-astra
 - gpt-6.1-sol
 - gpt-6.1-terra
 - gpt-6-astra

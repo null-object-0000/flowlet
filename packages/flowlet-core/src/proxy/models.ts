@@ -19,6 +19,11 @@ export interface HttpResponseSpec {
   body: string;
 }
 
+function matchesDiscoveryProtocol(route: RouteRow, protocol: Protocol): boolean {
+  return route.client_protocol === protocol ||
+    (protocol === "openai" && route.client_protocol === "images");
+}
+
 function jsonResponse(value: unknown): HttpResponseSpec {
   return { status: 200, contentType: "application/json", body: JSON.stringify(value) };
 }
@@ -45,7 +50,7 @@ export function collectModelEntries(
   const entries: ModelEntry[] = [];
   const seen = new Set<string>();
   for (const route of routes) {
-    if (!route.enabled || route.client_protocol !== protocol) continue;
+    if (!route.enabled || !matchesDiscoveryProtocol(route, protocol)) continue;
     if (!healthy.has(route.account_id)) continue;
     if (isRetiredAggregateModelId(route.virtual_model_id)) continue;
     if (
@@ -127,7 +132,7 @@ function usableModelRoutes(
   return routes.filter(
     (route) =>
       route.enabled &&
-      route.client_protocol === "openai" &&
+      matchesDiscoveryProtocol(route, "openai") &&
       route.virtual_model_id === modelId &&
       healthy.has(route.account_id) &&
       enabledChannels.has(route.channel_id),

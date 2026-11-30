@@ -220,6 +220,7 @@ Flowlet 当前支持：
 * OpenAI-compatible
 * Anthropic-compatible
 * OpenAI Responses API（仅无状态透传）
+* OpenAI Images API（`images`，生图和改图 POST 透传，复用 OpenAI Base URL 与鉴权）
 * TypeSafe System One（`systemone`，仅结构化决策模型的无状态 POST 透传）
 
 默认原则：
@@ -337,6 +338,8 @@ Flowlet 支持的模型（全局白名单，不按渠道区分）：
 - gpt-6-astra
 - gpt-6-sol
 - gpt-6-luna
+- gpt-image-2.6-sunburst
+- gpt-image-2.6-flare
 - LongCat-2.0
 - LongCat-2.5
 - deepseek-v4-flash

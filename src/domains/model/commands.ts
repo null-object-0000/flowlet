@@ -61,8 +61,8 @@ export function buildDefaultRoutes(
     if (a.channel_id !== channelId || !a.enabled || !a.api_key.trim()) return false;
     // systemone 只存在于账号级网关（Token Plan / 业务空间），渠道默认端点不提供。
     if (protocol === "systemone") return Boolean(effectiveOpenAiBaseUrl(a));
-    // Responses 端点从 OpenAI Base URL 派生，自定义渠道门禁与 openai 相同。
-    return protocol === "openai" || protocol === "responses"
+    // Responses 和 Images 端点都从 OpenAI Base URL 派生。
+    return protocol !== "anthropic"
       ? Boolean(effectiveOpenAiBaseUrl(a)) || channelId !== "custom"
       : Boolean(effectiveAnthropicBaseUrl(a)) || channelId !== "custom";
   });
@@ -172,12 +172,9 @@ export function reconcileAccountRoutes(
     // 切回按量付费会清空账号级网关地址，此时 systemone 候选必须一并移除。
     if (route.client_protocol === "systemone" && !effectiveOpenAiBaseUrl(account)) return false;
     if (account && isCustomChannel(presetById.get(account.channel_id))) {
-      const hasEndpoint =
-        route.client_protocol === "openai" ||
-        route.client_protocol === "responses" ||
-        route.client_protocol === "systemone"
-          ? Boolean(effectiveOpenAiBaseUrl(account))
-          : Boolean(effectiveAnthropicBaseUrl(account));
+      const hasEndpoint = route.client_protocol === "anthropic"
+        ? Boolean(effectiveAnthropicBaseUrl(account))
+        : Boolean(effectiveOpenAiBaseUrl(account));
       if (!hasEndpoint) return false;
     }
     const expectedUpstream = new Set(

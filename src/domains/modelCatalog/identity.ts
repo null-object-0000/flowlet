@@ -2,12 +2,13 @@ import catalogJson from "../../../model-catalog.json";
 import { MODEL_CATALOG_PLUGIN_SOURCE } from "../pluginRegistry";
 
 /** 模型类型：`chat` 为对话模型（缺省），`decision` 为结构化决策模型。 */
-export type ModelKind = "chat" | "decision";
+export type ModelKind = "chat" | "decision" | "image";
 
 /** 模型类型允许的候选协议。决策模型只走 TypeSafe System One，不进入对话模型池。 */
 const MODEL_KIND_PROTOCOLS: Record<ModelKind, readonly string[]> = {
   chat: ["openai", "anthropic", "responses"],
   decision: ["systemone"],
+  image: ["images"],
 };
 
 export type ModelIdentity = {
@@ -36,7 +37,7 @@ if (catalog.schemaVersion !== 1) {
 }
 
 for (const model of catalog.models) {
-  if (model.kind !== undefined && model.kind !== "chat" && model.kind !== "decision") {
+  if (model.kind !== undefined && model.kind !== "chat" && model.kind !== "decision" && model.kind !== "image") {
     throw new Error(`Unsupported model kind for ${model.id}: ${String(model.kind)}`);
   }
 }
@@ -46,7 +47,7 @@ export const FLOWLET_SUPPORTED_MODELS: string[] = MODEL_IDENTITIES.map((model) =
 
 export const DEFAULT_EXPOSED_MODELS_BY_CHANNEL: Record<string, string[]> =
   MODEL_IDENTITIES.reduce<Record<string, string[]>>((grouped, model) => {
-    // 只有对话模型进入「渠道默认开放模型」；决策模型必须由用户显式勾选。
+    // 渠道默认开放模型仅包含对话模型。
     if ((model.kind ?? "chat") === "chat") (grouped[model.ownerChannelId] ??= []).push(model.id);
     return grouped;
   }, {});

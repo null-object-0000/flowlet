@@ -548,8 +548,8 @@ export function listVirtualModels(db: DatabaseSync): JsonRow[] {
         ? "anthropic"
         : row.protocol_type === "responses"
           ? "responses"
-          : row.protocol_type === "systemone"
-            ? "systemone"
+          : row.protocol_type === "systemone" || row.protocol_type === "images"
+            ? row.protocol_type
             : "openai",
     routing_strategy: String(row.routing_strategy),
     enabled: toBool(row.enabled),
@@ -605,8 +605,8 @@ export function listRouteCandidates(db: DatabaseSync): JsonRow[] {
         ? "anthropic"
         : row.client_protocol === "responses"
           ? "responses"
-          : row.client_protocol === "systemone"
-            ? "systemone"
+          : row.client_protocol === "systemone" || row.client_protocol === "images"
+            ? row.client_protocol
             : "openai",
     priority: toInt(row.priority),
     enabled: toBool(row.enabled),
@@ -663,7 +663,9 @@ export function listRouteRules(db: DatabaseSync): JsonRow[] {
     match_client_id: row.match_client_id ?? null,
     match_model: row.match_model ?? null,
     match_protocol:
-      row.match_protocol === "anthropic" ? "anthropic" : row.match_protocol === "openai" ? "openai" : null,
+      row.match_protocol === "anthropic" || row.match_protocol === "openai" || row.match_protocol === "images"
+        ? row.match_protocol
+        : null,
     target_channel_id: String(row.target_channel_id),
     target_account_id: String(row.target_account_id),
     target_upstream_model: String(row.target_upstream_model),

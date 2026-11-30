@@ -15,14 +15,15 @@ import { fileURLToPath } from "node:url";
 import type { JsonRow } from "../types.ts";
 
 /** 模型的协议族。`chat` 是缺省值；`decision` 只走 TypeSafe System One。 */
-export type ModelKind = "chat" | "decision";
+export type ModelKind = "chat" | "decision" | "image";
 
-export type ModelProtocol = "openai" | "anthropic" | "responses" | "systemone";
+export type ModelProtocol = "openai" | "anthropic" | "responses" | "systemone" | "images";
 
 /** 每种模型类型允许生成的候选协议。缺省（chat）保持既有三种对话协议。 */
 const MODEL_KIND_PROTOCOLS: Record<ModelKind, readonly ModelProtocol[]> = {
   chat: ["openai", "anthropic", "responses"],
   decision: ["systemone"],
+  image: ["images"],
 };
 
 /** model-catalog.json 的单个模型身份（camelCase，与 Node Host serde 反序列化一致）。 */
@@ -88,7 +89,7 @@ export class ModelCatalogImpl implements ModelCatalog {
       if (this.#canonicalIndex.has(canonicalKey)) {
         throw new Error(`model-catalog.json 存在重复模型：${model.id}`);
       }
-      if (model.kind !== undefined && model.kind !== "chat" && model.kind !== "decision") {
+      if (model.kind !== undefined && model.kind !== "chat" && model.kind !== "decision" && model.kind !== "image") {
         throw new Error(`model-catalog.json 模型 ${model.id} 的 kind 无效：${String(model.kind)}`);
       }
       this.#canonicalIndex.set(canonicalKey, index);

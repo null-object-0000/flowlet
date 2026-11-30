@@ -38,8 +38,7 @@ export function computeAvailableModels(
     if (!channel || !channelEnabled || !channel.supported_protocols.includes(route.client_protocol)) continue;
     const model = canonicalModelId(route.virtual_model_id);
     // 对外模型与上游模型必须归一到同一规范模型，否则该路由不参与代理。
-    if (!model || modelKindFor(model) === "decision" || model !== canonicalModelId(route.upstream_model)) continue;
-    // 决策模型（systemone）不是 Agent 对话模型，不能出现在接入抽屉的默认模型池。
+    if (!model || modelKindFor(model) !== "chat" || model !== canonicalModelId(route.upstream_model)) continue;
     if (
       route.client_protocol !== "openai" &&
       route.client_protocol !== "anthropic" &&

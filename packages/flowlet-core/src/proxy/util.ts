@@ -5,7 +5,7 @@
 
 export type JsonRow = Record<string, any>;
 /** 客户端/上游协议。`systemone` 是阿里云百炼决策模型的 TypeSafe System One。 */
-export type Protocol = "openai" | "anthropic" | "responses" | "systemone";
+export type Protocol = "openai" | "anthropic" | "responses" | "systemone" | "images";
 
 export const PROTOCOL_OPENAI: Protocol = "openai";
 export const PROTOCOL_ANTHROPIC: Protocol = "anthropic";

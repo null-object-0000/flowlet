@@ -8,6 +8,8 @@
     {"id": "gpt-6-astra", "ownerChannelId": "openai-api", "officialOwnerName": "OpenAI", "modelsCnProviderId": "openai", "aliases": []},
     {"id": "gpt-6-sol", "ownerChannelId": "openai-api", "officialOwnerName": "OpenAI", "modelsCnProviderId": "openai", "aliases": []},
     {"id": "gpt-6-luna", "ownerChannelId": "openai-api", "officialOwnerName": "OpenAI", "modelsCnProviderId": "openai", "aliases": []},
+    {"id": "gpt-image-2.6-sunburst", "ownerChannelId": "openai-api", "officialOwnerName": "OpenAI", "modelsCnProviderId": "openai", "aliases": [], "kind": "image"},
+    {"id": "gpt-image-2.6-flare", "ownerChannelId": "openai-api", "officialOwnerName": "OpenAI", "modelsCnProviderId": "openai", "aliases": [], "kind": "image"},
 
     { "id": "LongCat-2.0", "ownerChannelId": "longcat", "modelsCnProviderId": "longcat", "aliases": [] },
     { "id": "LongCat-2.5", "ownerChannelId": "longcat", "modelsCnProviderId": "longcat", "aliases": [] },

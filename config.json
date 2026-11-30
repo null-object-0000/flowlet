@@ -196,7 +196,7 @@
         "name": "自定义渠道",
         "vendor": "custom",
         "platform_url": null,
-        "supported_protocols": ["openai", "anthropic", "responses", "systemone"],
+        "supported_protocols": ["openai", "anthropic", "responses", "systemone", "images"],
         "openai_base_url": "",
         "anthropic_base_url": "",
         "openai_auth": "bearer",
@@ -330,7 +330,8 @@
         "platform_url": "https://platform.openai.com/api-keys",
         "supported_protocols": [
           "openai",
-          "responses"
+          "responses",
+          "images"
         ],
         "openai_base_url": "https://api.openai.com/v1",
         "anthropic_base_url": "",

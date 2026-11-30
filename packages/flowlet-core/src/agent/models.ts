@@ -99,7 +99,7 @@ export function availableAgentModels(snapshot: JsonRow, protocols: ReadonlyArray
     }
     const virtualModelId = typeof route.virtual_model_id === "string" ? route.virtual_model_id : "";
     const identity = modelCatalog().find(virtualModelId);
-    if (identity === null) continue;
+    if (identity === null || (identity.kind ?? "chat") !== "chat") continue;
     const routeAccountId = route.account_id;
     const accountUsable = accounts.some(
       (account) =>

@@ -10,10 +10,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
+import { ModelCatalogImpl, setDefaultModelCatalog } from "../../catalog/index.ts";
 import { SqliteStorage } from "../../storage/index.ts";
 import {
   initializeChannelPresets,
   loadChannelsConfig,
+  loadRuntimeSnapshot,
   parseChannelsConfig,
 } from "../index.ts";
 
@@ -103,6 +105,47 @@ test("迁移不改动账号、路由与账号级地址覆盖", () => {
     assert.equal(after.length, before.length);
     assert.equal(after[0].base_url_override, "https://token-plan.example/compatible-mode/v1");
     assert.deepEqual(after[0].exposed_models, ["qwen3.8-max"]);
+  } finally {
+    storage.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("GPT Image 路由从旧渠道配置升级后按账号选择生成，并能从 SQLite 读回", () => {
+  const dir = tempDir();
+  const storage = new SqliteStorage(path.join(dir, "flowlet.sqlite"));
+  try {
+    const builtin = JSON.parse(readFileSync(path.join(REPO_ROOT, "config.json"), "utf8"));
+    const catalog = JSON.parse(readFileSync(path.join(REPO_ROOT, "model-catalog.json"), "utf8"));
+    setDefaultModelCatalog(new ModelCatalogImpl(catalog, null, null));
+    const builtinPresets = parseChannelsConfig(builtin).presets;
+    const openai = builtinPresets.find((preset) => preset.id === "openai-api");
+    assert.ok(openai);
+    storage.saveChannelPresets([{ ...openai, supported_protocols: ["openai", "responses"] }]);
+    const flare = "gpt-image-2.6-flare";
+    const sunburst = "gpt-image-2.6-sunburst";
+    storage.saveChannelAccounts([{
+      id: "image-account",
+      channel_id: "openai-api",
+      name: "Images",
+      api_key: "mock-key",
+      enabled: true,
+      exposed_models: [flare, sunburst, "gpt-6.2-sol"],
+      synced_models: [flare, "gpt-6.2-sol"],
+    }]);
+
+    const channels = loadChannelsConfig({
+      channels_config: { channels: [{ ...openai, supported_protocols: ["openai", "responses"] }] },
+    }, builtin);
+    loadRuntimeSnapshot(storage, channels);
+    assert.deepEqual(
+      storage.listChannelPresets().find((preset) => preset.id === "openai-api")?.supported_protocols,
+      ["openai", "responses", "images"],
+    );
+    assert.deepEqual(
+      storage.listRouteCandidates().map((route) => [route.virtual_model_id, route.client_protocol]),
+      [["gpt-6.2-sol", "openai"], ["gpt-6.2-sol", "responses"], [flare, "images"]],
+    );
   } finally {
     storage.close();
     rmSync(dir, { recursive: true, force: true });

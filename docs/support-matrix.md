@@ -26,13 +26,14 @@
 
 | 客户端入口 | 当前状态 | 说明 |
 |------------|----------|------|
-| `GET /v1/models` | ✅ | 返回当前 OpenAI 协议下可用的开放模型；空配置返回合法空列表 |
+| `GET /v1/models` | ✅ | 返回当前 OpenAI Chat 和 Images API 可用的开放模型；空配置返回合法空列表 |
 | `GET /v1/models/{model}` | ✅ | 返回已开放模型的上下文、最大输入/输出与价格；底层详情同步数据优先，缺失字段回退本地 models-cn；没有明确来源的最大输入返回 `null`，不从上下文与最大输出推导 |
 | `POST /v1/chat/completions` | ✅ | OpenAI Chat Completions 透明转发 |
 | `GET /anthropic/v1/models` | ✅ | 返回当前 Anthropic 协议下可用的开放模型 |
 | `POST /anthropic/v1/messages` | ✅ | Anthropic Messages 透明转发 |
 | `POST /v1/responses` | ✅ | OpenAI Responses API 无状态透传，作为第三协议独立路由（仅声明 `"responses"` 的渠道参与候选）；兼容裸根入口 `POST /responses`；SSE 与 JSON 用量均解析落库 |
 | `GET`/`DELETE /v1/responses/{id}`、`input_items` | — | 存储响应管理接口不支持，返回 405 明确错误 |
+| `POST /v1/images/generations`、`POST /v1/images/edits` | ✅ | GPT-Image-2.6 Sunburst 与 Flare，独立 `images` 路由；支持 JSON 生图与 JSON/multipart 改图 |
 | OpenAI ↔ Anthropic 转换 | — | Flowlet 明确不做跨协议转换 |
 | Responses ↔ Chat Completions 转换 | — | Flowlet 明确不做跨协议转换 |
 | Gemini-compatible | — | 尚未提供正式入口 |

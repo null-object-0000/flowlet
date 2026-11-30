@@ -54,7 +54,7 @@ function asStringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
-const KNOWN_PROTOCOLS = new Set(["openai", "anthropic", "responses", "systemone"]);
+const KNOWN_PROTOCOLS = new Set(["openai", "anthropic", "responses", "systemone", "images"]);
 
 function parseProtocols(raw: unknown): string[] {
   const protocols: string[] = [];

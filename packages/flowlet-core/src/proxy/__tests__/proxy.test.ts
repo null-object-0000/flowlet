@@ -37,6 +37,7 @@ const CATALOG_RAW: JsonRow = {
       modelsCnProviderId: "deepseek",
       aliases: [],
     },
+    { id: "gpt-image-2.6-flare", ownerChannelId: "openai-api", modelsCnProviderId: "openai", aliases: [], kind: "image" },
     { id: "LongCat-2.5", ownerChannelId: "longcat", modelsCnProviderId: "longcat", aliases: [] },
     { id: "qwen3.8-max", ownerChannelId: "qwen", modelsCnProviderId: "qwen-cn", aliases: [] },
   ],
@@ -2245,4 +2246,78 @@ test("System One 决策协议：仅有对话协议候选时返回 model_protocol
     "model_protocol_unsupported",
   );
   assert.equal(upstream.requests.length, 0);
+});
+
+test("Images API routes generation and edits and preserves uploaded bytes", async (t) => {
+  const model = "gpt-image-2.6-flare";
+  const upstreamModel = `openai/${model}`;
+  const imageResult = { data: [{ b64_json: "aW1hZ2U=" }] };
+  const upstream = await startMockUpstream((_req, res) => jsonResponse(res, 200, imageResult));
+  t.after(() => upstream.close());
+  const { controller, port, storage } = await startProxy({
+    upstreamPort: upstream.port,
+    channelOverrides: { supported_protocols: ["openai", "images"] },
+    routes: [routeRow({ virtual_model_id: model, upstream_model: upstreamModel, client_protocol: "images" })],
+  });
+  t.after(() => controller.stop());
+
+  const list = await request(port, { path: "/v1/models" });
+  assert.deepEqual(JSON.parse(list.body.toString()).data.map((entry: JsonRow) => entry.id), [model]);
+  const detail = await request(port, { path: `/v1/models/${model}` });
+  assert.equal(JSON.parse(detail.body.toString()).id, model);
+  const anthropicList = await request(port, { path: "/anthropic/v1/models" });
+  assert.deepEqual(JSON.parse(anthropicList.body.toString()).data, []);
+
+  const generation = { model, prompt: "A blue house", complexity: "medium", quality: "high" };
+  const json = { "content-type": "application/json" };
+  const chat = await request(port, {
+    method: "POST", path: "/v1/chat/completions", body: JSON.stringify({ model, messages: [] }), headers: json,
+  });
+  assert.equal(chat.status, 404);
+  const generated = await request(port, {
+    method: "POST", path: "/v1/images/generations", body: JSON.stringify(generation), headers: json,
+  });
+  assert.equal(generated.status, 200);
+  assert.deepEqual(JSON.parse(generated.body.toString()), imageResult);
+  assert.equal(upstream.requests[0].url, "/v1/images/generations");
+  assert.equal(upstream.requests[0].headers.authorization, "Bearer upstream-key");
+  assert.deepEqual(JSON.parse(upstream.requests[0].body.toString()), { ...generation, model: upstreamModel });
+  assert.equal(storage.logs.at(-1)?.client_protocol, "images");
+  assert.equal(storage.logs.at(-1)?.request_type, "image");
+
+  const image = Uint8Array.of(0, 13, 10, 255, 128);
+  const mask = Uint8Array.of(255, 0, 1);
+  const form = new FormData();
+  form.set("model", model);
+  form.set("prompt", "Paint it red");
+  form.append("image[]", new Blob([image], { type: "image/png" }), "original.png");
+  form.append("image[]", new Blob([image], { type: "image/png" }), "reference.png");
+  form.set("mask", new Blob([mask], { type: "image/png" }), "mask.png");
+  const encoded = new Response(form);
+  const edited = await request(port, {
+    method: "POST",
+    path: "/openai/v1/images/edits?test=1",
+    headers: { "content-type": encoded.headers.get("content-type")! },
+    body: Buffer.from(await encoded.arrayBuffer()),
+  });
+  assert.equal(edited.status, 200);
+  assert.deepEqual(JSON.parse(edited.body.toString()), imageResult);
+  const forwarded = upstream.requests[1];
+  assert.equal(forwarded.url, "/v1/images/edits?test=1");
+  const forwardedForm = await new Response(new Uint8Array(forwarded.body), {
+    headers: { "content-type": forwarded.headers["content-type"]! },
+  }).formData();
+  assert.equal(forwardedForm.get("model"), upstreamModel);
+  assert.equal(forwardedForm.get("prompt"), "Paint it red");
+  const images = forwardedForm.getAll("image[]") as File[];
+  assert.deepEqual(images.map((file) => file.name), ["original.png", "reference.png"]);
+  assert.deepEqual(new Uint8Array(await images[0].arrayBuffer()), image);
+  assert.deepEqual(new Uint8Array(await (forwardedForm.get("mask") as File).arrayBuffer()), mask);
+
+  const invalid = await request(port, {
+    method: "POST", path: "/v1/images/edits", body: "invalid", headers: { "content-type": "multipart/form-data" },
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal((await request(port, { path: "/v1/images/generations" })).status, 405);
+  assert.equal(upstream.requests.length, 2);
 });

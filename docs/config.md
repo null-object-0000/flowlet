@@ -357,7 +357,7 @@ Electron 具体路径以 `packages/flowlet-desktop/src/paths.ts` 为准；Node �
 | `name` | `string` | 是 | — | 前端展示名称 |
 | `vendor` | `string` | 是 | — | 厂商标识，用于内部匹配 |
 | `platform_url` | `string?` | 否 | `null` | 渠道控制台跳转地址，前端"获取 API Key"按钮链接 |
-| `supported_protocols` | `string[]` | 否 | `[]` | 支持的协议，可选 `"openai"` / `"anthropic"` / `"responses"` / `"systemone"`（OpenAI Responses API，仅无状态透传） |
+| `supported_protocols` | `string[]` | 否 | `[]` | 支持的协议，可选 `"openai"` / `"anthropic"` / `"responses"`（仅无状态透传）/ `"systemone"` / `"images"`（OpenAI Images API） |
 | `openai_base_url` | `string` | 否 | `""` | OpenAI 协议的上游 Base URL |
 | `anthropic_base_url` | `string` | 否 | `""` | Anthropic 协议的上游 Base URL |
 | `openai_auth` | `string` | 否 | `"bearer"` | OpenAI 协议鉴权方式：`"bearer"` 或 `"x_api_key"` |
@@ -400,14 +400,22 @@ Bearer，Anthropic-compatible 使用 `x-api-key`。模型只能从标准 OpenAI 
 拉取，并统一受全局白名单约束；不提供手工添加、余额、额度、价格或控制台抓取能力。
 
 `openai-api`（ChatGPT API）是使用 OpenAI 项目 API Key 的官方渠道，vendor 为
-`openai`，OpenAI Base URL 为 `https://api.openai.com/v1`，支持 `openai` 与
-`responses`（仅无状态透传），不支持 Anthropic。模型列表为 `GET /v1/models`，
+`openai`，OpenAI Base URL 为 `https://api.openai.com/v1`，支持 `openai`、
+`responses`（仅无状态透传）与 `images`。模型列表为 `GET /v1/models`，
 Bearer 鉴权；账号级 Base URL 覆盖同时用于测试连接、模型同步和代理。
 默认主模型 `gpt-6.1-sol`，小模型 `gpt-6-luna`；模型白名单还包括
 `gpt-6.2-sol`、`gpt-6.2-astra`、`gpt-6.1-terra`、`gpt-6-astra`、`gpt-6-sol`。仍须拉取模型列表并显式勾选，
 只为列表实际返回的选中模型生成直连路由；同一规范模型的多账号/多变体形成候选池，
 按请求协议与渠道声明匹配，不再要求渠道同时支持 OpenAI 和 Anthropic，
 Anthropic 请求不会落到 ChatGPT API。
+
+GPT-Image-2.6 Sunburst（`gpt-image-2.6-sunburst`）和 Flare（`gpt-image-2.6-flare`）
+支持 `POST /v1/images/generations`（JSON）和 `POST /v1/images/edits`（JSON 或 multipart）。
+在账号编辑器拉取模型列表并勾选后，使用 Flowlet 的 OpenAI Base URL 与 Client Token 调用。
+请求需显式携带 `model`。这两个模型走独立的 `images` 路由，可通过 `GET /v1/models` 发现，
+复用上游 OpenAI Base URL 和鉴权。自定义渠道也可使用这两个模型，需填写 OpenAI Base URL，
+且上游需实际提供对应的 Images API。OpenAI 组织可能需要先完成
+[API 组织验证](https://developers.openai.com/api/docs/guides/image-generation)。
 规格、图片能力与 USD 基准价读取本地 `models-dev.json` 的 `openai` provider，
 沿用 `openai-api` 价格命名空间；超过 272K 输入的价格分层由目录数据决定。
 

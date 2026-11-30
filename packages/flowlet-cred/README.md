@@ -26,5 +26,22 @@ npm run cred:test
 不要为 CLI 开放任意管理命令或把模型 Client Token 与管理凭据混用。
 `flowlet a2a` / `flowlet acp` 只适配通用协议共同能力，不加入第三方登录/业务特例。
 
+## 给 Agent 接入模型 API
+
+在 Flowlet 概览复制模型代理 Base URL 和 Client Token。Web Host 也支持具有
+`models:invoke` 作用域的个人 API 凭据。通过环境或 `flowlet run --with=FLOWLET_CLIENT_TOKEN`
+注入模型凭据。
+
+```bash
+export FLOWLET_API_URL=https://flowlet.example.com/proxy
+flowlet api guide --json
+flowlet api models --json
+flowlet api models --protocol=anthropic --json
+```
+
+`guide` 可离线运行，给出 OpenAI、Responses、Images、Anthropic 等端点和客户端配置提示。
+`models` 查询指定实例的真实开放模型。也可以用 `--base-url` 传入代理入口，支持复制来的
+OpenAI 或 Anthropic Base URL。Docker 默认模型端口为 `20135`。
+
 完整命令与数据/安全契约见 [凭据 CLI](../../docs/credential-cli.md)、
 [A2A CLI](../../docs/a2a-cli.md)、[ACP 桥](../../docs/acp-bridge.md)。

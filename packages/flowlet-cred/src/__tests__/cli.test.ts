@@ -1469,3 +1469,76 @@ describe("CLI 跨进程持久化与确定性", () => {
     assert.equal(cli(nodeDir, ["get", "MIXED", "--reveal"]).stdout, "mixed\n");
   });
 });
+describe("模型 API 接入", () => {
+  it("离线输出可供 Agent 读取的协议和端点，优先使用显式地址且不输出模型凭据", () => {
+    const dir = tempDir();
+    const token = "flowlet-model-token-for-guide-test";
+    const result = cli(dir, ["api", "guide", "--base-url=https://example.test/proxy/anthropic/", "--json"], {
+      env: { FLOWLET_API_URL: "https://wrong.test", FLOWLET_CLIENT_TOKEN: token },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const guide = JSON.parse(result.stdout);
+    assert.equal(guide.proxyBaseUrl, "https://example.test/proxy");
+    assert.equal(guide.tokenEnv, "FLOWLET_CLIENT_TOKEN");
+    assert.equal(guide.protocols.openai.baseUrl, "https://example.test/proxy/v1");
+    assert.equal(guide.protocols.openai.responses, "https://example.test/proxy/v1/responses");
+    assert.equal(guide.protocols.openai.imageGenerations, "https://example.test/proxy/v1/images/generations");
+    assert.equal(guide.protocols.anthropic.messages, "https://example.test/proxy/anthropic/v1/messages");
+    assert.match(guide.clients.claudeCode, /ANTHROPIC_AUTH_TOKEN/);
+    assert.doesNotMatch(result.stdout + result.stderr, new RegExp(token));
+    assert.deepEqual(readdirSync(dir), []);
+
+    const offline = cli(dir, ["api", "guide", "--json"], { env: { FLOWLET_API_URL: undefined } });
+    assert.equal(offline.status, 0, offline.stderr);
+    assert.equal(JSON.parse(offline.stdout).proxyBaseUrl, null);
+    assert.match(cli(dir, ["--help"]).stdout, /flowlet api guide/);
+  });
+
+  it("用正确的协议鉴权查询模型，并处理空列表和无效模型凭据", async () => {
+    const dir = tempDir();
+    const token = "flowlet-model-token-for-list-test";
+    const mock = await startMock({ mode: "model-api", modelClientToken: token });
+    try {
+      const env = { FLOWLET_API_URL: mock.baseUrl + "/proxy/v1/", FLOWLET_CLIENT_TOKEN: token };
+      const openai = cli(dir, ["api", "models", "--json"], { env });
+      assert.equal(openai.status, 0, openai.stderr);
+      assert.deepEqual(JSON.parse(openai.stdout), {
+        protocol: "openai",
+        models: ["gpt-6.2-sol", "gpt-image-2.6-flare"],
+      });
+      const anthropic = cli(dir, ["api", "models", "--protocol", "anthropic", "--json"], { env });
+      assert.equal(anthropic.status, 0, anthropic.stderr);
+      assert.deepEqual(JSON.parse(anthropic.stdout), { protocol: "anthropic", models: [] });
+
+      const missing = cli(dir, ["api", "models"], {
+        env: { ...env, FLOWLET_CLIENT_TOKEN: undefined, FLOWLET_ADMIN_TOKEN: ADMIN_TOKEN },
+      });
+      assert.equal(missing.status, 1);
+      assert.match(missing.stderr, /缺少 FLOWLET_CLIENT_TOKEN/);
+
+      const invalidToken = "model-token-not-accepted";
+      const denied = cli(dir, ["api", "models"], { env: { ...env, FLOWLET_CLIENT_TOKEN: invalidToken } });
+      assert.equal(denied.status, 1);
+      assert.match(denied.stderr, /HTTP 401/);
+      assert.doesNotMatch(denied.stdout + denied.stderr, new RegExp(invalidToken));
+    } finally {
+      mock.close();
+    }
+  });
+
+  it("拒绝将模型凭据随重定向发送到其他端点", async () => {
+    const dir = tempDir();
+    const token = "flowlet-model-token-for-redirect-test";
+    const mock = await startMock({ mode: "model-api", modelClientToken: token, modelListRedirect: true });
+    try {
+      const redirected = cli(dir, ["api", "models", "--base-url", mock.baseUrl + "/proxy"], {
+        env: { FLOWLET_CLIENT_TOKEN: token },
+      });
+      assert.equal(redirected.status, 1);
+      assert.match(redirected.stderr, /HTTP 302.*模型代理端口/);
+      assert.doesNotMatch(redirected.stdout + redirected.stderr, new RegExp(token));
+    } finally {
+      mock.close();
+    }
+  });
+});

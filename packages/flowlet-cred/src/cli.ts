@@ -13,6 +13,7 @@
 //   uptime-kuma 用 _API_KEY，registry 用 _HOST/_USER/_TOKEN）。
 import { a2aCommand, A2A_USAGE } from "./a2a-command.ts";
 import { acpCommand, ACP_USAGE } from "./acp-command.ts";
+import { modelApiCommand, MODEL_API_USAGE } from "./model-api-command.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -75,9 +76,10 @@ const UPTIME_KUMA_DEFAULT_PREFIX = "UPTIME_KUMA";
 const REGISTRY_DEFAULT_PREFIX = "REGISTRY";
 const HTTP_BEARER_DEFAULT_PREFIX = "HTTP_BEARER";
 
-const USAGE = `flowlet — Flowlet 全局凭据库
+const USAGE = `flowlet — 模型 API 接入与全局凭据库
 
-用法：
+${MODEL_API_USAGE}
+全局凭据库：
   flowlet init                              初始化凭据目录
   flowlet path                              打印凭据文件路径
   flowlet list [--json]                     列出凭据名（永不含明文值）
@@ -416,6 +418,8 @@ async function run(argv: string[]): Promise<number> {
       return a2aCommand(rest);
     case "acp":
       return acpCommand(rest);
+    case "api":
+      return modelApiCommand(rest);
     default:
       throw new Error(`未知命令：${command}\n\n${USAGE}`);
   }

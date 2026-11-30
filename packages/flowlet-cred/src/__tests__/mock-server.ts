@@ -4,7 +4,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 
 interface MockOptions {
-  mode: "gitlab" | "flowlet-web" | "dockhand" | "jenkins" | "beszel" | "registry";
+  mode: "gitlab" | "flowlet-web" | "model-api" | "dockhand" | "jenkins" | "beszel" | "registry";
+  modelClientToken?: string;
+  modelListRedirect?: boolean;
   versionStatus?: number;
   hiddenVersion?: boolean;
   projectPages?: Array<Array<Record<string, unknown>>>;
@@ -106,6 +108,26 @@ const DOCKHAND_STACKS = [
 ];
 
 const server = createServer((request, response) => {
+  if (options.mode === "model-api") {
+    const anthropic = request.url === "/proxy/anthropic/v1/models";
+    if (request.method !== "GET" || (!anthropic && request.url !== "/proxy/v1/models")) {
+      response.writeHead(404).end();
+      return;
+    }
+    response.setHeader("content-type", "application/json");
+    const token = anthropic ? request.headers["x-api-key"] : request.headers.authorization?.replace(/^Bearer /, "");
+    if (!token || token !== options.modelClientToken || (anthropic && request.headers["anthropic-version"] !== "2023-06-01")) {
+      response.writeHead(401).end(JSON.stringify({ error: token }));
+      return;
+    }
+    if (options.modelListRedirect && !anthropic) {
+      response.writeHead(302, { location: "/proxy/anthropic/v1/models" }).end();
+      return;
+    }
+    const data = anthropic ? [] : [{ id: "gpt-6.2-sol" }, { id: "gpt-image-2.6-flare" }];
+    response.end(JSON.stringify({ data }));
+    return;
+  }
   if (options.mode === "flowlet-web") {
     const url = new URL(request.url ?? "/", "http://localhost");
     const sendJson = (status: number, value: unknown): void => {

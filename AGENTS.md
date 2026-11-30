@@ -338,6 +338,8 @@ Flowlet 支持的模型（全局白名单，不按渠道区分）：
 - gpt-6-astra
 - gpt-6-sol
 - gpt-6-luna
+- gpt-image-2.5-sunburst
+- gpt-image-2.5-flare
 - gpt-image-2.6-sunburst
 - gpt-image-2.6-flare
 - LongCat-2.0
@@ -363,6 +365,7 @@ Flowlet 支持的模型（全局白名单，不按渠道区分）：
 - glm-4.7
 - glm-4.5-air
 - decision-model-preview
+- decision-model
 - hy4
 - hy4-flash
 - ox-alpha
@@ -949,7 +952,7 @@ src/
 
 ### 决策模型协议约束
 
-`decision-model-preview` 的 `kind` 为 `decision`，仅走 `systemone`（`POST /v1/systemone`，
+`decision-model-preview` 和 `decision-model` 的 `kind` 为 `decision`，仅走 `systemone`（`POST /v1/systemone`，
 兼容 `/systemone`），复用 OpenAI Base URL 与鉴权。不进入 Chat/Responses/Anthropic 模型池或
 Agent 默认模型选择器。Qwen 需要账号级网关地址，custom 需要 OpenAI Base URL；均需用户显式选择。
 Qwen 的决策模型可在成功拉取上游列表后按官方目录补入候选；custom 仅接受真实 `/models` 返回。

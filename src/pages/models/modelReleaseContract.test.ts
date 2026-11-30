@@ -33,4 +33,27 @@ describe("released model integration contract", () => {
     expect(reconcileAccountRoutes(routes, [{ ...account, exposed_models: ["hy4", "hy4-flash"] }], [preset])
       .every((route) => route.virtual_model_id !== "decision-model-preview")).toBe(true);
   });
+
+  it("routes only the selected Friday resources under their own model IDs", () => {
+    const imageModels = ["gpt-image-2.5-flare", "gpt-image-2.5-sunburst"];
+    const decisionModels = ["decision-model", "decision-model-preview"];
+    const ids = [...imageModels, ...decisionModels];
+    const account = {
+      id: "friday", channel_id: "custom", api_key: "test", enabled: true,
+      credential_status: "healthy", base_url_override: "https://oneai.example/v1",
+      synced_models: ids, exposed_models: ids,
+    } as ChannelAccount;
+    const preset = {
+      id: "custom", vendor: "custom", name: "Relay",
+      supported_protocols: ["openai", "responses", "systemone", "images"],
+    } as ChannelPreset;
+    expect(mergeDefaultRoutes([], [{ ...account, exposed_models: [] }], [preset])).toEqual([]);
+    const routes = mergeDefaultRoutes([], [account], [preset]);
+    expect(routes.map((route) => [route.virtual_model_id, route.upstream_model, route.client_protocol]).sort())
+      .toEqual([
+        ...imageModels.map((model) => [model, model, "images"]),
+        ...decisionModels.map((model) => [model, model, "systemone"]),
+      ].sort());
+    expect(computeAvailableModels(routes, [account], [preset])).toHaveLength(0);
+  });
 });

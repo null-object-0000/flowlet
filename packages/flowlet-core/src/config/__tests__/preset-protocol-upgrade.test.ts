@@ -124,6 +124,8 @@ test("GPT Image 路由从旧渠道配置升级后按账号选择生成，并能�
     storage.saveChannelPresets([{ ...openai, supported_protocols: ["openai", "responses"] }]);
     const flare = "gpt-image-2.6-flare";
     const sunburst = "gpt-image-2.6-sunburst";
+    const fridayImages = ["gpt-image-2.5-flare", "gpt-image-2.5-sunburst"];
+    const fridayDecision = "decision-model";
     storage.saveChannelAccounts([{
       id: "image-account",
       channel_id: "openai-api",
@@ -132,6 +134,15 @@ test("GPT Image 路由从旧渠道配置升级后按账号选择生成，并能�
       enabled: true,
       exposed_models: [flare, sunburst, "gpt-6.2-sol"],
       synced_models: [flare, "gpt-6.2-sol"],
+    }, {
+      id: "friday-account",
+      channel_id: "custom",
+      name: "Friday",
+      api_key: "mock-key",
+      enabled: true,
+      base_url_override: "https://oneai.example/v1",
+      exposed_models: [...fridayImages, fridayDecision],
+      synced_models: [...fridayImages, fridayDecision, "decision-model-preview"],
     }]);
 
     const channels = loadChannelsConfig({
@@ -144,7 +155,13 @@ test("GPT Image 路由从旧渠道配置升级后按账号选择生成，并能�
     );
     assert.deepEqual(
       storage.listRouteCandidates().map((route) => [route.virtual_model_id, route.client_protocol]),
-      [["gpt-6.2-sol", "openai"], ["gpt-6.2-sol", "responses"], [flare, "images"]],
+      [
+        [fridayDecision, "systemone"],
+        ["gpt-6.2-sol", "openai"],
+        ["gpt-6.2-sol", "responses"],
+        ...fridayImages.map((id) => [id, "images"]),
+        [flare, "images"],
+      ],
     );
   } finally {
     storage.close();

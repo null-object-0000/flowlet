@@ -13,8 +13,8 @@ import {
 
 describe("model identity catalog", () => {
   it("provides the complete supported-model whitelist without duplicates", () => {
-    expect(FLOWLET_SUPPORTED_MODELS).toHaveLength(38);
-    expect(new Set(FLOWLET_SUPPORTED_MODELS.map((model) => model.toLowerCase())).size).toBe(38);
+    expect(FLOWLET_SUPPORTED_MODELS).toHaveLength(41);
+    expect(new Set(FLOWLET_SUPPORTED_MODELS.map((model) => model.toLowerCase())).size).toBe(41);
     expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.2-sol");
     expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.2-astra");
     expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.1-sol");
@@ -33,7 +33,10 @@ describe("model identity catalog", () => {
     expect(FLOWLET_SUPPORTED_MODELS).toContain("nemotron-3-ultra-550b-a55b");
   });
 
-  it.each(["gpt-image-2.6-sunburst", "gpt-image-2.6-flare"])("routes %s through Images API", (model) => {
+  it.each([
+    "gpt-image-2.5-sunburst", "gpt-image-2.5-flare",
+    "gpt-image-2.6-sunburst", "gpt-image-2.6-flare",
+  ])("routes %s through Images API", (model) => {
     expect(FLOWLET_SUPPORTED_MODELS).toContain(model);
     expect(officialChannelIdForModel(model)).toBe("openai-api");
     expect(modelKindFor(model)).toBe("image");
@@ -121,6 +124,7 @@ describe("model identity catalog", () => {
     expect(modelSupportsProtocol("unknown/model", "systemone")).toBe(true);
     expect(DEFAULT_EXPOSED_MODELS_BY_CHANNEL.qwen).not.toContain("decision-model-preview");
     expect(decisionModelIdsForChannel("qwen")).toEqual(["decision-model-preview"]);
+    expect(decisionModelIdsForChannel("custom")).toEqual([]);
     expect(decisionModelIdsForChannel("deepseek")).toEqual([]);
   });
 

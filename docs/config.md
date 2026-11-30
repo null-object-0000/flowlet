@@ -416,6 +416,9 @@ GPT-Image-2.6 Sunburst（`gpt-image-2.6-sunburst`）和 Flare（`gpt-image-2.6-f
 复用上游 OpenAI Base URL 和鉴权。自定义渠道也可使用这两个模型，需填写 OpenAI Base URL，
 且上游需实际提供对应的 Images API。OpenAI 组织可能需要先完成
 [API 组织验证](https://developers.openai.com/api/docs/guides/image-generation)。
+
+Friday 作为自定义渠道账号接入时，其 `/models` 实际返回的
+`gpt-image-2.5-sunburst` 和 `gpt-image-2.5-flare` 也可勾选开放，分别保留自己的规范 ID。
 规格、图片能力与 USD 基准价读取本地 `models-dev.json` 的 `openai` provider，
 沿用 `openai-api` 价格命名空间；超过 272K 输入的价格分层由目录数据决定。
 
@@ -902,12 +905,14 @@ failed to parse model_catalog_json path `...` as JSON: missing field `shell_type
 
 ### 决策模型 System One 恢复（2026-11-17）
 
-`model-catalog.json` 的 `decision-model-preview` 声明 `kind: "decision"`，只生成
+`model-catalog.json` 的 `decision-model-preview` 和 `decision-model` 声明 `kind: "decision"`，只生成
 `systemone` 候选；缺省 `kind: "chat"` 的模型只生成 OpenAI/Anthropic/Responses 候选。
 `qwen` 和 `custom` 模板声明 `systemone`，该协议复用账号级 OpenAI Base URL 和 Bearer 鉴权，
 仅透传 `POST /v1/systemone`（兼容 `/systemone`），非 POST 返回 405。
 Qwen 必须配置 Token Plan 或业务空间网关；custom 必须填写 OpenAI Base URL，且模型须来自
 真实 `/models`。Qwen 成功拉取列表后可按官方决策模型目录补入候选，仍由用户明确勾选。
+Friday 的 `decision-model` 是独立的目录条目，由自定义账号的 `/models` 提供，
+保留原始模型名，通过该账号的 OpenAI Base URL 转发到 `/v1/systemone`。
 
 旧外部配置的协议声明和旧 SQLite 预设在启动时幂等补齐，保留账号、Key、地址覆盖和路由
 启停/优先级。无数据库结构变更；更新并重启后生效，后续模型勾选和路由保存继续热更新。

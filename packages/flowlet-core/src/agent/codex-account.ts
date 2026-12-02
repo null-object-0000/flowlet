@@ -859,7 +859,7 @@ async function startCodexRpc(
       : ["-s", "read-only", "-a", "never", "app-server"];
   const program = process.platform === "win32" ? "powershell.exe" : executable;
   const env = { ...process.env };
-  if (homeOverride !== null) env.CODEX_HOME = homeOverride;
+  env.CODEX_HOME = homeOverride ?? codexHome();
   const extraPath = codexNodeBinDirs();
   if (extraPath.length > 0) {
     const separator = process.platform === "win32" ? ";" : ":";

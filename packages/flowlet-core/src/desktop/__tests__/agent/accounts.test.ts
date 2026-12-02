@@ -10,8 +10,9 @@ import { readFileSync, readdirSync, writeFileSync, mkdirSync, mkdtempSync, rmSyn
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 
+import { setHomeDirForTests } from "../../../agent/paths.ts";
 import {
   authorizeCodexAccount,
   listCachedCodexAccounts,
@@ -82,7 +83,12 @@ async function startFakeServer(
 const tempDirs: string[] = [];
 const servers: FakeServer[] = [];
 
+beforeEach(() => {
+  setHomeDirForTests(tempDir());
+});
+
 afterEach(async () => {
+  setHomeDirForTests(null);
   setCodexUsageEndpointForTests(null);
   setCodexExecutableForTests(null);
   setAntigravityEndpointsForTests(null);

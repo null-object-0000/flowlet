@@ -586,6 +586,39 @@ async function run(): Promise<void> {
     return;
   }
 
+  // [LOCAL-SCREENSHOT PATCH] 仅用于本地检查界面布局，不提交不发布
+  if (process.env.FLOWLET_DESKTOP_PANEL_SHOT) {
+    const panelWait = Number(process.env.FLOWLET_DESKTOP_PANEL_WAIT_MS ?? "1500");
+    const waitReady = Date.now() + 30_000;
+    while (Date.now() < waitReady) {
+      const ready = await mainWindow.webContents.executeJavaScript(`document.body.innerText.includes("绑定 GitLab 应用")`, true).catch(() => false);
+      if (ready === true) break;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    await new Promise((r) => setTimeout(r, panelWait));
+    await mainWindow.webContents.executeJavaScript(`(() => {
+      const btn = Array.from(document.querySelectorAll("button")).find((b) => (b.textContent ?? "").includes("登录与访问"));
+      btn?.click();
+      return !!btn;
+    })()`, true).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 1200));
+    const grab = async (suffix: string) => {
+      mainWindow.showInactive();
+      await new Promise((r) => setTimeout(r, 300));
+      const image = await mainWindow.webContents.capturePage();
+      const file = join(process.env.FLOWLET_DESKTOP_PANEL_SHOT!, suffix);
+      require("node:fs").writeFileSync(file, image.toPNG());
+      logger.info("panel shot", { file });
+    };
+    await grab("auth-tab.png");
+    // 展开高级设置并滚到底部
+    await mainWindow.webContents.executeJavaScript(`document.querySelector("details")?.setAttribute("open",""); document.querySelector("[class*='_panelBody']")?.scrollTo(0, 99999); true`, true).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 800));
+    await grab("auth-tab-bottom.png");
+    await quitApp("panel-shot.done");
+    return;
+  }
+
   if (cli.pagesDir !== null) {
     await runPagesMode(
       mainWindow,

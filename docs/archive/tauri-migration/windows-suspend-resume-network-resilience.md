@@ -1,8 +1,10 @@
 # Windows 待机恢复后请求失败
 
-> 历史档案：本文保留旧宿主设计和取证，不作为当前实施或构建指南。
-> 当前实现以 [Node/Electron 架构](../../architecture.md) 与 [Android 边界](../../android-rust-boundary.md) 为准。
-
+> **已归档（2026-11-17）— 历史资料，不作为当前开发、构建、发布或配置指引。**
+> 当前仅维护 Electron + Node/TS 与 Web/Docker；Rust/Tauri 及其回滚、移动与旧对拍链路已移除。
+> 下文保留当时的正文、命令、路径与测量结论供追溯，不表示这些代码或操作仍可用。
+> 当前入口：[架构](architecture.md)、[Electron 桌面](desktop-electron.md)、
+> [Docker](docker.md)、[发布构建](release-builds.md)。
 
 > 状态：根因已重新定位（2026-07-28 修正旧结论）；方向 1、3 已实现（2026-07-28），待 Windows 实测
 > 发现时间：2026-07-21

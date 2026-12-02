@@ -1,12 +1,10 @@
 # Docker 镜像迁移到 Node Host
 
-> 历史档案：本文记录迁移前的设计与验收，不是当前开发、部署或依赖指南。
-> 旧 Rust 桌面、服务端与 CLI 源码已移除；当前架构见 [架构说明](../../architecture.md)，
-> Android 保留范围见 [Android Rust 边界](../../android-rust-boundary.md)。
-
-
-> 历史迁移记录：2026-11-15 起旧 Rust 桌面、headless 与凭据 CLI 源码已移除。
-> 本文中的旧路径/构建命令仅描述当时基线，当前 Android 边界见 [Android Rust 裁剪](../../android-rust-boundary.md)。
+> **已归档（2026-11-17）— 历史资料，不作为当前开发、构建、发布或配置指引。**
+> 当前仅维护 Electron + Node/TS 与 Web/Docker；Rust/Tauri 及其回滚、移动与旧对拍链路已移除。
+> 下文保留当时的正文、命令、路径与测量结论供追溯，不表示这些代码或操作仍可用。
+> 当前入口：[架构](../architecture.md)、[Electron 桌面](../desktop-electron.md)、
+> [Docker](../docker.md)、[发布构建](../release-builds.md)。
 
 > 状态：**Node Host 已与当前线上版本（含 GitLab OIDC SSO）对齐**：严格对拍 0/0
 > （命令 58 步 + HTTP 检查，Rust oracle = 线上容器二进制 + 生产库快照），镜像已在远端构建并
@@ -357,3 +355,161 @@ node scripts/e2e-node-host.mjs            # 端到端冒烟（含 mock 上游流
 | 契约文档 | `AGENTS.md` §5、`docs/deepseek-harness-integration.md`、`docs/archive/tauri-migration/proxy-core.md`（§3.11 / §4.1 第 11 行 / 附录 A）、`CHANGELOG.md` Unreleased 已同步；代码提交 `1fe1976` |
 | 并发说明 | 部署前 17:56–17:58 并行会话刚发布 `flowlet:node-20261110-multiorigin`，本镜像基于它构建、未回退其改动。若并行会话之后用早于本镜像的候选镜像再发布，会覆盖本兼容层；代码已在 git（`1fe1976`），按本记录 `build --paths proxy/http.ts,proxy/forward.ts` 即可重建 |
 | 遗留 | canary 容器仍为 `flowlet:node-20261110-multiorigin`，下次 canary 升级会自动跟进 |
+
+## 通用 AK/SK（generic-aksk）回归与恢复发布（2026-11-16 16:04）
+
+| 项 | 值 |
+| --- | --- |
+| 问题 | 周末实现的 `generic-aksk`（通用 AK/SK，SecretId + SecretKey）只存在于本地工作树、从未提交；2026-11-16 13:33 / 13:44 / 14:46 另一次会话从 `feat/channel-integration`（ef8b2a6）整树重建并连续发布 `hunyuan-sysone-mirror` / `protocol-upgrade` / `decision-ui` / `decision-ui-config`，未包含这些未提交文件，生产管理台「服务凭据」页因此看不到该 provider |
+| 证据 | 周六镜像 `flowlet:node-20261113-{aksk,cliaksk,hdrfix}-d95aefd` 的 `/app/packages/flowlet-core/src/web/credentials.ts` 与 UI 均含 `generic-aksk`；`decision-ui-config` 镜像 0 命中。当前容器在 11-13 至 11-16 13:33 之间运行 `hdrfix-d95aefd` |
+| 代码 | 提交 `ada60ed feat(credentials): 通用 AK/SK provider（SecretId + SecretKey）`（main，基于 d95aefd；OIDC provider WIP 仍未提交、未部署） |
+| 镜像 | `flowlet:node-20261116-aksk-restore`（`sha256:e238913af8a8`，262 MB）：以当时运行镜像 `flowlet:node-20261116-decision-ui-config` 为基础，overlay `packages/flowlet-core/src/web/credentials.ts` + 本地 `dist-web`（含 decision-ui 前端与 `WebApp-DZUObtVq.js`），保留当天 decision-model-preview / systemone 全部改动 |
+| 部署 | 16:04:42 蓝绿切换（新容器 `edb0db5d8219` 先过 `/health`），使用端不可用 2.6s，egress 未重建；compose 备份 `.agents/skills/flowlet-docker-deploy/.work/compose.before-20261116-160442.yaml`；回滚 `deploy --tag flowlet:node-20261116-decision-ui-config` |
+| canary 验证 | `flowlet-canary` 升级后 `/health` 200；`list_credential_providers` 含 `generic-aksk`；真实保存一条空地址凭据 200（不发起网络校验）、`export_service_credentials` 返回 username=SecretId + 明文 SecretKey、删除 200 |
+| 生产验证 | 容器镜像 = 新 tag 且 healthy；`/api/auth/config` 仍 `mode=oidc`；`/v1/models` 200；`/assets/WebApp-DZUObtVq.js` 含 `generic-aksk` 与「通用 AK/SK」；容器日志无错误 |
+| 单测 | Node `credentials.test.ts` 57 项通过（含新增 generic-aksk 元数据/保存/导出/envKeys 4 项）；CLI `node --test packages/flowlet-cred/src/__tests__/` 167 项通过；根 `tsc --noEmit`、`flowlet-core`/`flowlet-cred` tsc 通过；`npm run build:web` 通过 |
+| 遗留 | 下次从 `feat/channel-integration`（或任何不含 `ada60ed` 的分支）整树重建仍会丢掉该功能；需要把 `ada60ed` cherry-pick/合并进发布分支，或改为从含该提交的分支发布 |
+
+
+## Agent 网关 ACP/A2A 适配发布（2026-11-16）
+
+- 源码提交：`3105f66`；镜像：`flowlet:node-20261116-acp-3105f66`。从当前生产镜像 overlay 本次 4 个核心文件、隔离构建的 Web/CLI 下载包、静态 Go 辅助程序与依赖许可证；三方合并保留线上 commands/storage 的既有修复，未包含工作区 OIDC 配置 WIP。
+- canary：健康检查、原有 Agent 列表兼容、新能力命令、默认拒绝 Web ACP 程序登记、下载 CLI 的 ACP 启动及页面资源哈希通过。
+- 生产：21:21 切换完成，最长健康探测成功间隔 3.40s，egress 未重建；health 200、OIDC 登录模式保留、models 200、模型流式请求 1/1 读到 DONE；Agent 网关资源哈希与 CLI 下载清单验证通过。未做实际 T3/Paseo 界面联调。
+- Web ACP 托管仍默认关闭；A2A 服务可使用页面生成的 ACP 客户端桥配置。程序托管需另行启用 `FLOWLET_ENABLE_ACP=1` 并安装目标 Agent。
+- 回滚镜像：`flowlet:node-20261116-aksk-restore`。compose 备份：部署技能 `.work/compose.before-20261116-212147.yaml`。Dockhand 正确凭据映射为 `DOCKHAND_SZ_TEST`，env=2；旧手册的凭据映射已过时。
+
+
+## Agent 网关页面与活动记录修复（2026-11-16 21:35）
+
+- 源码 `b49417b`，镜像 `flowlet:node-20261116-gateway-ui-b49417b`，隔离构建 UI 并 overlay 4 个核心文件，保留线上目录同步/存储修复与 OIDC 工作区隔离。
+- 页面分为 Agent、调用记录、调用密钥三个视图；卡片搜索、菜单、密钥弹窗、分页与结构化详情。默认隐藏成功轮询，后端筛选先于 LIMIT；请求结果/耗时与同一 Agent + taskId 的任务最新观测分开。历史记录不改写；finishedAt 可选字段，旧记录兼容。
+- 验证：25 项后端（含高频轮询挤压回归）、7 项前端领域/交互测试通过，类型检查及隔离 Web 构建通过；canary 活动筛选与 JS/CSS 哈希通过。预览缺少生产登录态，未做登录后的浏览器视觉验收。
+- 生产 health/models 200，OIDC 保持，流式 1/1 DONE；最长健康成功间隔 2.84s，egress 未重建，发布后资源哈希一致。
+- 回滚 `flowlet:node-20261116-acp-3105f66`；compose 备份 `.work/compose.before-20261116-213524.yaml`。
+
+
+## 调用密钥查看发布（2026-11-16 21:44）
+
+- 源码 `c7bd624`，镜像 `flowlet:node-20261116-key-view-c7bd624`。新增增量表 a2a_key_secrets 使用现有 secret.key 加密原文，鉴权继续使用原哈希；旧表列结构与旧密钥不变。
+- 管理员通过 reveal_a2a_key 显式取回，列表只返回 canReveal，原文不进入前端 Query/Mutation 缓存；弹窗关闭清除显示。旧哈希密钥无法恢复，提供按原授权创建替代密钥，旧密钥不自动撤销。
+- 32 项后端、6 项前端测试、类型检查、隔离 Web 构建通过；canary 检查创建/查看、no-store、列表无密钥、调用密钥不能访问管理面、旧密钥 409 与撤销后 404，测试密钥已撤销。
+- 生产 health/models 200、OIDC 保持、页面资源哈希一致；最长健康成功间隔 3.13s，egress 未重建。未更改配置默认值，升级重启后生效。
+- 回滚镜像 `flowlet:node-20261116-gateway-ui-b49417b`，compose 备份 `.work/compose.before-20261116-214454.yaml`。
+
+## 登录页、邮箱关联用户与移动端布局发布（2026-11-17 00:14）
+
+- 源码：`07d8c6f`（登录页/用户管理/响应式）、`9b47093`（新增模型目录）。镜像 `flowlet:node-20261117-users-07d8c6f`，基于生产 `flowlet:node-20261116-quiet-acp-c575cad` overlay。8 个服务端文件按 HEAD/工作区/线上三方合并，保留线上命令、静态资源与 Host 既有差异；`index.ts` 仅有文件头注释冲突，保留用户目录初始化。前端整体使用本地已通过构建的 dist-web；模型目录保留线上 hy4/decision-model-preview 并追加三个新模型。
+- Canary：health/auth config/ipc_ping 通过，list_managed_users 200、原有账号列表 200、前端 index 哈希一致。认证/目录测试 42 项、OIDC 配置 23 项、前端 10 项及类型检查/Web 构建通过。
+- 生产切换前两次确认没有进行中的 Agent 请求；旧进程 0.63s 退出，最长健康探测成功间隔 3.04s；egress 未重建。health/models 200、OIDC 模式保持，流式回归 3/3 HTTP 200 且 DONE；前端 index 哈希一致，未登录访问用户列表返回 401。
+- 用户目录为数据卷上的 users.json；新登录与已有 Cookie 会话后续访问逐步建立档案。未执行真实用户停用或角色修改。移动端 390px 登录页无横向溢出；截图工具超时，全部业务页面移动端实机验收仍未完成。
+- 回滚：`flowlet:node-20261116-quiet-acp-c575cad`；compose 备份 `.agents/skills/flowlet-docker-deploy/.work/compose.before-20261117-001450.yaml`。
+
+## 旧版 OIDC 准入覆盖记录升级修复（2026-11-17 09:48）
+
+- `07d8c6f` 发布引入的完整 OIDC 配置读取逻辑误把旧 `auth_provider_oidc_v1` 纯准入覆盖记录判为损坏，导致 GitLab 登录入口消失；环境凭据及 `auth_login_mode_v1.oidc=true` 均正常。
+- 修复提交 `aecefbb`：仅识别完整且有效的旧准入记录，用原部署协议配置与加密后的 client secret 补全；准入/管理员列表保持不变；墓碑、无部署种子、损坏或不完整的新记录继续拒绝启用。迁移落库且重复启动幂等。
+- 25 项 OIDC 测试（含旧记录迁移/重复应用/墓碑/损坏完整配置）与 Node 类型检查通过；以当前生产镜像 overlay 单文件，镜像 `flowlet:node-20261117-oidc-legacy-fix`。Canary 冒烟通过后切生产，两次 Agent 活动检查均空；最长健康探测成功间隔 2.94s，egress 未重建。
+- 生产 auth/config 已同时返回 oidc（GitLab）和 github；OIDC 登录入口重定向正常，health/models 200，流式 1/1 DONE。未代用户完成 SSO 授权登录。回滚镜像 `flowlet:node-20261117-users-07d8c6f`；迁移后的完整配置兼容该镜像。
+
+## 登录入口卡片样式更新（2026-11-17 09:51）
+
+- 源码 `d8dd039`，镜像 `flowlet:node-20261117-login-cards-d8dd039`。两条实心蓝色登录按钮替换为带品牌图标、说明与箭头的描边卡片；单/多登录方式使用同一渲染路径，保留键盘焦点与减少动态效果支持。
+- 类型检查/Web 构建、桌面浏览器 DOM 尺寸与样式检查通过；预览 resize 未实际改变 viewport，未声称完成本次移动端浏览器验收。Canary health/config/ipc_ping 通过。
+- 生产前端哈希与构建一致，GitLab/GitHub 均启用；health/models 200、流式 1/1 DONE。两次 Agent 活动检查均空，最长健康探测成功间隔 2.77s，egress 未重建。回滚 `flowlet:node-20261117-oidc-legacy-fix`。
+
+
+### 2026-11-17：统一用户、会话与实例访问策略
+
+- 发布 `flowlet:node-20261117-access-8a864ac`，基于当前线上 `flowlet:node-20261117-acp-lifecycle-c6af8a0` 合并 19 个服务端文件与 Web UI，保留线上目录和已有运行时差异。
+- 生产数据库先以 `VACUUM INTO` 取得一致性副本，旧用户、会话与配置同时私有备份；canary 冒烟及访问策略、用户、审计命令均通过。
+- 生产迁移保留原用户 ID：1 个用户、1 个身份、1 个会话，1 名启用管理员；两组旧登录规则迁入实例策略，GitLab / GitHub 登录入口保持启用。
+- 发布前 Node 回归 444 项通过、1 项跳过；前端 899 项通过；Web 构建与类型检查通过。生产 `/health`、`/v1/models` 与 1 次流式 `[DONE]` 验证通过。
+- 切换总耗时 3.5 秒，探测最长成功间隔 2.97 秒；egress 未重建。授权状态开始变更后，不得直接回滚到仅认旧 JSON 的镜像，详见 `docs/docker.md` 的 SQLite 用户体系契约。
+
+
+## 混元 HY4 界面支持恢复发布（2026-11-17 14:01）
+
+- 源码 `f089d1a` 将 `8c2a586` 的混元渠道/HY4 接入部分合回 main：注册表、内置预设、
+  HY4 身份、离线图标、概览添加入口；保留独立 `hy4-flash`，补齐 Rust 回滚宿主 Adapter。
+  腾讯最新官方协议文档明确 Anthropic 使用 `x-api-key`，同步校正预设与测试。
+- 镜像 `flowlet:node-20261117-hy4-restore-f089d1a` 以当前生产
+  `flowlet:node-20261117-112230-manual-735062e` 为基础，仅覆盖通过构建的 Web UI，
+  并合并内置配置中的混元预设/默认模型；保留线上模型目录、systemone 和其他服务端差异。
+- 相关前端 140 项、Node 接入/旧库升级 6 项、代理 37 项、Rust 混元/插件契约/模型目录
+  20 项测试通过；前端与 Node 类型检查、Web 构建、`cargo check` 通过。
+  全库 `cargo fmt --check` 仍报已有 `http_bearer.rs`、`mod.rs`、`service_credentials.rs`
+  格式差异，本次新增 Rust 文件已单独格式化，未修改这些无关文件。
+- Canary health/auth/ipc_ping 通过；混元三协议与 x_api_key 预设、HY4/Flash 的六个真实
+  Node 路由生成候选、模型身份归一及 UI/index/图标字节匹配通过。
+- 生产切换前两次 Agent 活动检查均无进行中的调用；切换总耗时 4.0 秒，健康探测最长成功
+  间隔 3.37 秒，egress 未重建。health/models 200，流式 1/1 HTTP 200 且 DONE；
+  OIDC 登录保留，线上 index、含 HY4/Flash 的资源块与图标匹配构建。
+- 发布前后 14 个账号、63 条路由的配置摘要一致（含账号 Key、地址覆盖、模型选择和路由
+  启停/优先级）；未改变数据库结构或替用户开放模型，生产目前无已配置的 HY4 路由。
+  更新并重启后渠道模板生效，后续模型选择和路由保存继续热更新。
+- 回滚镜像 `flowlet:node-20261117-112230-manual-735062e`；compose 备份为部署技能
+  `.work/compose.before-20261117-140140.yaml`。OIDC-only 管理日志接口仍要求浏览器登录，
+  未声称完成登录后的浏览器视觉验收或实际 HY4 上游推理验收。
+
+
+## 决策模型前端恢复与源码对齐（2026-11-17 14:19）
+
+- 原因：此前发布分支未合入 `8c2a586` / `7030d5a` / `ef8b2a6` 的决策模型前端与
+  System One 契约；HY4 恢复只处理了混元部分，虽保留线上决策模型后端，界面仍缺模型身份。
+- 提交 `8e1f34f` 恢复 `decision-model-preview`、`kind` / `systemone`、Qwen/custom
+  账号选择及候选对账、旧预设协议升级、Agent 对话模型隔离与原有 Node 协议测试；补齐
+  Rust 回滚宿主的协议序列化、路由门控、透传和升级兼容。没有数据库结构变更。
+- 新增联合前端契约：同一自定义网关显式开放 HY4、Flash、decision，生成 7 个隔离候选，
+  三者均可在模型管理页展示；decision 不进入 Agent 默认模型池，取消选择后可清理候选。
+  AGENTS.md 要求今后发布联合校验 HY4/Flash/decision 的 UI、目录和协议。
+- 相关前端测试 90 项与新增联合契约 1 项通过；Node 路由/协议/升级 46 项和存储/混元
+  18 项通过；Rust System One 2 项、目录 16 项、插件契约 3 项、渠道配置 32 项通过。
+  前端/Node 类型检查、Web 构建、cargo check、变更 Rust 文件的格式检查通过。
+- 发布前确认源码与生产的 34 个模型身份（含 kind）和 10 个渠道协议声明一致；合回的
+  9 个 Node 模块与线上模块经 TS 去注释/转译后可执行内容相同，因此生产仅覆盖 Web UI。
+- 镜像 `flowlet:node-20261117-decision-restore-8e1f34f`，基于上一运行镜像
+  `flowlet:node-20261117-hy4-restore-f089d1a`。Canary health/auth/ipc_ping 通过，
+  同一 UI 资源含三个模型并匹配构建，实际 Node 目录与 7 候选协议隔离验证通过。
+- 生产切换前两次活动检查无在途 Agent 调用；切换 3.7 秒，健康探测最长成功间隔
+  3.17 秒，egress 未重建。health/models 200、流式 1/1 DONE，容器 healthy，OIDC 保留。
+  线上 index、含三个模型的资源块与混元图标字节匹配构建。
+- 使用本次发布前最新配置为基线：14 个账号、71 条路由（HY4 4 条），发布前后配置摘要
+  一致；保留用户在前一次发布后新增的模型配置。本次不自动选择/开启模型。
+- 回滚为 `flowlet:node-20261117-hy4-restore-f089d1a`，compose 备份见部署技能
+  `.work/compose.before-20261117-141936.yaml`。未声称浏览器登录后的视觉验收或真实决策
+  上游推理验收；决策协议透传使用本地 mock 验证，线上只做普通流式冒烟。
+
+
+## 发布合并回填与内置配置对齐（2026-11-17 15:18）
+
+- 背景：全量审计发现 A1（models-cn 主站/镜像双源）、A2（桌面协议接受 `systemone`）的
+  实现只存在于线上镜像的 overlay 层，仓库 main 缺失；A3（EdgeOne 官网发布）、A4
+  （Windows CLI SIGINT 测试）只在 origin/main。审计结论与证据见
+  [release-merge-audit-2026-11-17.md](../release-merge-audit-2026-11-17.md)。
+- 回填：`3f316a2`（A2）、`29c522b`（A1，含数据源/调度/命令/前端/fetch 脚本与契约测试）、
+  `fbf0846`（A4）、`7b193cd`（A3）。回填后 TS 转译的 `catalog/sources.ts`、
+  `host/scheduler.ts`、`web/commands.ts`、`desktop/maintenance.ts` 与线上 `/app`
+  完全一致；审计脚本以当时 HEAD 重跑，`onlineOnly`、`runtimeDifferences`、
+  `typeDifferences` 均为 0。
+- 镜像 `flowlet:node-20261117-parity-a1a4-r2`，基于
+  `flowlet:node-20261117-acp-images-6f910f9`。本次只覆盖重建的 Web UI（手动目录同步
+  改送主站，失败由 Host 回退镜像）与内置 `config.json`（补齐 `kimi-k3.1-pro`、
+  `qwen4-max` 两条默认推荐）；没有覆盖后端源码，线上已有等价的 A1/A2 实现。
+- 首次构建的 `flowlet:node-20261117-parity-a1a4-98f2577` 曾把共享工作区里另一会话
+  未提交的 `flowlet-cred/src/acp.ts` 打进 CLI 下载包；部署后审计发现该文件与 HEAD
+  不一致，随即用上一版干净归档重建并发布 r2。最终镜像的 19 个 CLI 源文件、66 个 UI
+  产物、内置配置与 HEAD 全部一致。
+- 校验：镜像内 `/app/config.json` 与仓库 sha256 一致，`/app/ui/index.html` 与
+  `dist-web` 一致；canary health/auth/ipc_ping 通过；切换前两次活动检查均无在途
+  Agent 调用。r2 切换 3.4 秒，健康探测最长成功间隔 2.75 秒，egress 未重建；
+  health、`/v1/models` 200，流式 3/3 读到 `[DONE]`，OIDC 登录保留。部署后以仓库 HEAD
+  重跑只读审计（快照 `deployed-online-r2`）：`onlineOnly`、运行时/类型差异、内置配置
+  差异、CLI 19 文件、UI 66 产物全部为 0，退出码 0。
+- 发布后 `/v1/models` 返回 8 个模型，包含 `hy4`、`hy4-flash`、`kimi-k3.1-pro`、
+  `qwen4-max`；`hy4` 真实推理冒烟 HTTP 200（1.13 秒、23 tokens）。这些路由在发布前
+  已由用户启用，本次启动未新增任何路由行，也未修改账号、路由或用户数据。
+- 回滚 `flowlet:node-20261117-acp-images-6f910f9`；compose 备份
+  `.work/compose.before-20261117-152254.yaml`。A3 的 EdgeOne 工作流需仓库 Secrets
+  `TENCENT_CLOUD_SECRET_ID` / `TENCENT_CLOUD_SECRET_KEY` 后才在 CI 生效；A4 仅测试，
+  不改变 CLI 运行代码。

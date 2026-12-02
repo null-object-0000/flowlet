@@ -8,7 +8,7 @@ const invokeMock = vi.fn(
   (cmd: string, args?: Record<string, unknown>, timeoutMs?: number): Promise<unknown> => Promise.resolve(undefined),
 );
 
-vi.mock("../../platform/tauri/client", () => ({
+vi.mock("../../platform/host/client", () => ({
   invokeCommand: (cmd: string, args?: Record<string, unknown>, timeoutMs?: number): Promise<unknown> =>
     timeoutMs === undefined ? invokeMock(cmd, args) : invokeMock(cmd, args, timeoutMs),
   toAppError: (err: unknown, code: string) => ({ code, message: String(err), retryable: true }),

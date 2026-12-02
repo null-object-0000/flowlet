@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { before, after, describe, it } from "node:test";
 import { SqliteStorage } from "../storage/index.ts";
 import { SecretBox } from "../storage/secret-box.ts";
@@ -10,6 +11,14 @@ import { createWebHost, type WebHost } from "../web/index.ts";
 import { AdminAuth } from "../web/auth.ts";
 import { validateAddress } from "./network.ts";
 import { A2aObserver, a2aGateway } from "./gateway.ts";
+import {
+  client,
+  methods,
+  type SessionUpdate,
+  type RequestPermissionResponse,
+} from "@agentclientprotocol/sdk";
+import { createAcpBridge } from "../../../flowlet-cred/src/acp.ts";
+import { RemoteAcp } from "../../../flowlet-cred/src/acp-remote.ts";
 
 const ADMIN = "a2a-test-admin-credential";
 const UPSTREAM = "a2a-test-upstream-private-token";
@@ -452,10 +461,52 @@ describe("generic A2A gateway through real Host command and HTTP boundaries", ()
     });
     assert.equal(redirect.status, 400);
   });
-  it("requires scoped data-plane keys and never accepts admin/model tokens", async () => {
-    for (const token of ["", ADMIN, "model-token"])
+  it("accepts the model Client Token and retains legacy scoped-key compatibility", async () => {
+    for (const token of ["", ADMIN, "wrong-token"])
       assert.equal((await call("SendMessage", token)).status, 401);
     await command("save_a2a_agent", { input: input("second") });
+    assert.equal((await call("SendMessage", "model-token")).status, 200);
+    assert.equal(
+      (await call("SendMessage", "model-token", "second")).status,
+      200,
+    );
+    assert.equal(
+      (
+        await fetch(`${base}/a2a/research/.well-known/agent-card.json`, {
+          headers: { authorization: "Bearer model-token" },
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await fetch(`${base}/api/commands/list_a2a_agents`, {
+          method: "POST",
+          headers: { authorization: "Bearer model-token" },
+          body: "{}",
+        })
+      ).status,
+      401,
+    );
+    const live = web.context.proxy.bindConfig();
+    const previous = live.default_client_token;
+    try {
+      live.default_client_token = "rotated-client-token";
+      assert.equal((await call("SendMessage", "model-token")).status, 401);
+      assert.equal(
+        (await call("SendMessage", "rotated-client-token")).status,
+        200,
+      );
+      live.default_client_token = "";
+      assert.equal(
+        (await call("SendMessage", "rotated-client-token")).status,
+        401,
+      );
+      assert.equal((await call("SendMessage", "")).status, 401);
+    } finally {
+      live.default_client_token = previous;
+    }
+
     assert.equal((await call("SendMessage", key, "second")).status, 401);
     assert.equal(
       (
@@ -812,6 +863,688 @@ describe("generic A2A gateway through real Host command and HTTP boundaries", ()
     assert.equal((await call("SendMessage")).status, 404);
     assert.ok((await command("list_a2a_calls")).length > 0);
   });
+  it("registers ACP through the explicit management API and serves it with scoped A2A keys", async () => {
+    const previous = process.env.FLOWLET_ENABLE_ACP;
+    const fixture = fileURLToPath(
+      new URL("../../../flowlet-agent-bridge/test-agent.mjs", import.meta.url),
+    );
+    const config = {
+      ...input("acp-fixture"),
+      protocol: "acp",
+      upstreamToken: undefined,
+      cardUrl: "",
+      acp: {
+        command: process.execPath,
+        args: [fixture],
+        cwd: path.dirname(fixture),
+      },
+    };
+    delete process.env.FLOWLET_ENABLE_ACP;
+    try {
+      assert.equal(
+        (await command("get_agent_gateway_capabilities")).acpRegistration,
+        false,
+      );
+      const blocked = await fetch(`${base}/api/commands/save_a2a_agent`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${ADMIN}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ input: config }),
+      });
+      assert.equal(blocked.status, 403);
+      process.env.FLOWLET_ENABLE_ACP = "1";
+      assert.equal(
+        (await command("get_agent_gateway_capabilities")).acpRegistration,
+        true,
+      );
+      assert.equal(
+        (await command("save_a2a_agent", { input: config })).protocol,
+        "acp",
+      );
+      const credential = await command("create_a2a_key", {
+        name: "ACP test",
+        agentIds: [config.id],
+      });
+      assert.equal((await call("SendMessage", ADMIN, config.id)).status, 401);
+      const result = (await (
+        await call("SendMessage", credential.token, config.id)
+      ).json()) as any;
+      assert.equal(result.result.task.status.state, "TASK_STATE_COMPLETED");
+      assert.match(JSON.stringify(result), /你好/);
+      await command("save_a2a_agent", { input: { ...config, enabled: false } });
+      assert.equal(
+        (await call("SendMessage", credential.token, config.id)).status,
+        404,
+      );
+      assert.ok(
+        (await command("list_a2a_calls", { agentId: config.id })).length > 0,
+      );
+    } finally {
+      await command("delete_a2a_agent", { id: config.id });
+      if (previous === undefined) delete process.env.FLOWLET_ENABLE_ACP;
+      else process.env.FLOWLET_ENABLE_ACP = previous;
+    }
+  });
+  it("reveals encrypted keys only through explicit management and preserves hash-only keys", async () => {
+    const created = await command("create_a2a_key", {
+      name: "reveal-test",
+      agentIds: ["second"],
+    });
+    const gateway = a2aGateway(web.context);
+    assert.ok(gateway.store.keySecret(created.id)?.cipher);
+    assert.ok(
+      !gateway.store.keySecret(created.id)!.cipher!.includes(created.token),
+    );
+    const listed = await command("list_a2a_keys");
+    assert.equal(
+      listed.find((row: any) => row.id === created.id).canReveal,
+      true,
+    );
+    assert.ok(!JSON.stringify(listed).includes(created.token));
+    assert.equal(
+      (await command("reveal_a2a_key", { id: created.id })).token,
+      created.token,
+    );
+    assert.equal(
+      (
+        await fetch(`${base}/api/commands/reveal_a2a_key`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: created.id }),
+        })
+      ).status,
+      401,
+    );
+    gateway.store.createKey("legacy", "legacy", "legacy-hash", ["second"]);
+    assert.equal(
+      gateway.store.keys().find((row) => row.id === "legacy")?.canReveal,
+      false,
+    );
+    assert.throws(() => gateway.revealKey("legacy"), /仅保存了哈希/);
+    assert.equal(gateway.store.authorize("legacy-hash", "second"), "legacy");
+    await command("revoke_a2a_key", { id: created.id });
+    assert.equal(gateway.store.keySecret(created.id), null);
+    assert.throws(() => gateway.revealKey(created.id), /已撤销/);
+    gateway.store.revokeKey("legacy");
+  });
+  it(
+    "retains real ACP models and switching without delegating local files, terminals or MCP",
+    { timeout: 30_000 },
+    async () => {
+      const previous = process.env.FLOWLET_ENABLE_ACP;
+      process.env.FLOWLET_ENABLE_ACP = "1";
+      const fixture = fileURLToPath(
+        new URL(
+          "../../../flowlet-agent-bridge/test-agent.mjs",
+          import.meta.url,
+        ),
+      );
+      try {
+        await command("save_a2a_agent", {
+          input: {
+            id: "native",
+            name: "Native",
+            protocol: "acp",
+            acp: {
+              command: process.execPath,
+              args: [fixture],
+              cwd: path.dirname(fixture),
+            },
+            enabled: true,
+            allowPrivateNetwork: false,
+            timeoutSeconds: 10,
+          },
+        });
+        const url = `${base}/a2a/native`;
+        const remote = new RemoteAcp(url, "model-token");
+        await assert.rejects(
+          new RemoteAcp(url, "wrong").call(
+            "initialize",
+            {},
+            AbortSignal.timeout(1000),
+          ),
+          /401/,
+        );
+        await assert.rejects(
+          new RemoteAcp(`${base}/a2a/research`, "model-token").call(
+            "initialize",
+            {},
+            AbortSignal.timeout(1000),
+          ),
+          /404/,
+        );
+        const updates: SessionUpdate[] = [];
+        let localTools = 0,
+          permissionRequests = 0;
+        let asked!: () => void;
+        let answer!: (value: RequestPermissionResponse) => void;
+        const permissionAsked = new Promise<void>((resolve) => {
+          asked = resolve;
+        });
+        const app = client({ name: "native-test" })
+          .onNotification(methods.client.session.update, ({ params }) => {
+            updates.push(params.update);
+          })
+          .onRequest("fs/read_text_file", () => {
+            localTools++;
+            return { content: "LOCAL SECRET" };
+          })
+          .onRequest("terminal/create", () => {
+            localTools++;
+            return { terminalId: "local" };
+          })
+          .onRequest(methods.client.session.requestPermission, () => {
+            permissionRequests++;
+            return new Promise<RequestPermissionResponse>((resolve) => {
+              answer = resolve;
+              asked();
+            });
+          });
+        await app.connectWith(
+          createAcpBridge({
+            url,
+            token: "model-token",
+            prefix: "TEST",
+            dir: directory,
+            timeoutSeconds: 10,
+            ignoreClientMcp: true,
+          }),
+          async (peer) => {
+            const init = await peer.request(methods.agent.initialize, {
+              protocolVersion: 1,
+              clientCapabilities: {
+                fs: { readTextFile: true, writeTextFile: true },
+                terminal: true,
+              },
+            });
+            assert.deepEqual(init.agentCapabilities?.mcpCapabilities, {});
+            assert.deepEqual(
+              init.agentCapabilities?.sessionCapabilities?.list,
+              {},
+            );
+            const archived = "archived-fixture";
+            const listed = await peer.request(methods.agent.session.list, {});
+            assert.ok(listed.sessions.some((s) => s.sessionId === archived));
+            await peer.request(methods.agent.session.load, {
+              sessionId: archived,
+              cwd: "/private",
+              mcpServers: [],
+            });
+            await peer.request(methods.agent.session.close, {
+              sessionId: archived,
+            });
+            await peer.request(methods.agent.session.resume, {
+              sessionId: archived,
+              cwd: "/private",
+              mcpServers: [],
+            });
+            await peer.request(methods.agent.session.delete, {
+              sessionId: archived,
+            });
+            await assert.rejects(
+              peer.request(methods.agent.session.load, {
+                sessionId: archived,
+                cwd: "/private",
+                mcpServers: [],
+              }),
+            );
+
+            const session = await peer.request(methods.agent.session.new, {
+              cwd: "/client/private-workspace",
+              mcpServers: [
+                {
+                  name: "must-not-run",
+                  command: "touch",
+                  args: ["/tmp/flowlet-client-mcp-executed"],
+                  env: [],
+                },
+              ],
+            });
+            assert.equal(session.configOptions?.length, 2);
+            assert.match(
+              JSON.stringify(session.configOptions),
+              /fixture-small/,
+            );
+            assert.match(
+              JSON.stringify(session.configOptions),
+              /fixture-large/,
+            );
+            assert.doesNotMatch(
+              JSON.stringify(session.configOptions),
+              /bypass/,
+            );
+            const thought = await peer.request(
+              methods.agent.session.setConfigOption,
+              {
+                sessionId: session.sessionId,
+                configId: "thinking",
+                value: "deep",
+              },
+            );
+            assert.equal(
+              thought.configOptions.find((o) => o.id === "thinking")
+                ?.currentValue,
+              "deep",
+            );
+            const switched = await peer.request(
+              methods.agent.session.setConfigOption,
+              {
+                sessionId: session.sessionId,
+                configId: "model",
+                value: "fixture-large",
+              },
+            );
+            assert.equal(
+              switched.configOptions[0].currentValue,
+              "fixture-large",
+            );
+            await assert.rejects(
+              peer.request(methods.agent.session.setConfigOption, {
+                sessionId: session.sessionId,
+                configId: "mode",
+                value: "bypass",
+              }),
+              { code: -32602 },
+            );
+            await assert.rejects(
+              peer.request(methods.agent.session.setConfigOption, {
+                sessionId: session.sessionId,
+                configId: "model",
+                value: "invented",
+              }),
+              { code: -32602 },
+            );
+            await peer.request(methods.agent.session.prompt, {
+              sessionId: session.sessionId,
+              prompt: [{ type: "text", text: "model" }],
+            });
+            assert.ok(
+              updates.some(
+                (update) =>
+                  update.sessionUpdate === "agent_message_chunk" &&
+                  update.content.type === "text" &&
+                  update.content.text === "fixture-large",
+              ),
+            );
+            const independent = await peer.request(methods.agent.session.new, {
+              cwd: "/client/private-workspace",
+              mcpServers: [],
+            });
+            assert.equal(
+              independent.configOptions?.[0].currentValue,
+              "fixture-small",
+            );
+            assert.doesNotMatch(JSON.stringify(updates), /bypass/);
+            await peer.request(methods.agent.session.prompt, {
+              sessionId: session.sessionId,
+              prompt: [{ type: "text", text: "client-tools" }],
+            });
+            const text = JSON.stringify(updates);
+            assert.match(text, /fs\/read_text_file/);
+            assert.match(text, /terminal\/create/);
+            assert.match(text, /mcpServers/);
+            assert.doesNotMatch(
+              text,
+              /must-not-run|LOCAL SECRET|client\/private-workspace/,
+            );
+            assert.equal(localTools, 0);
+            await assert.rejects(
+              peer.request(methods.agent.session.prompt, {
+                sessionId: session.sessionId,
+                prompt: [
+                  {
+                    type: "resource_link",
+                    uri: "file:///client/private",
+                    name: "private",
+                  },
+                ],
+              }),
+              { code: -32602 },
+            );
+            let permissionFinished = false;
+            const permission = peer
+              .request(methods.agent.session.prompt, {
+                sessionId: session.sessionId,
+                prompt: [{ type: "text", text: "permission" }],
+              })
+              .then((result) => {
+                permissionFinished = true;
+                return result;
+              });
+            await permissionAsked;
+            assert.equal(
+              permissionFinished,
+              false,
+              "must wait for the caller's explicit answer",
+            );
+            answer({ outcome: { outcome: "selected", optionId: "deny" } });
+            await permission;
+            assert.equal(permissionRequests, 1);
+            assert.match(JSON.stringify(updates), /deny/);
+            const loaded = await peer.request(methods.agent.session.load, {
+              sessionId: session.sessionId,
+              cwd: "/client/private-workspace",
+              mcpServers: [],
+            });
+            assert.equal(
+              loaded.configOptions?.[0].currentValue,
+              "fixture-large",
+            );
+            const pending = peer.request(methods.agent.session.prompt, {
+              sessionId: session.sessionId,
+              prompt: [{ type: "text", text: "hold" }],
+            });
+            for (
+              let i = 0;
+              i < 100 && !JSON.stringify(updates).includes("waiting");
+              i++
+            )
+              await new Promise((resolve) => setTimeout(resolve, 10));
+            await peer.notify(methods.agent.session.cancel, {
+              sessionId: session.sessionId,
+            });
+            assert.equal((await pending).stopReason, "cancelled");
+          },
+        );
+        assert.doesNotMatch(
+          JSON.stringify(updates),
+          /客户端附带的 MCP 配置未传递给上游/,
+        );
+        const logs = a2aGateway(web.context).calls("native", true);
+        assert.ok(
+          logs.some(
+            (log) =>
+              log.method === "session/prompt" &&
+              log.state === "TASK_STATE_CANCELED",
+          ),
+        );
+        await command("delete_a2a_agent", { id: "native" });
+        await assert.rejects(
+          remote.call("initialize", {}, AbortSignal.timeout(1000)),
+          /404/,
+        );
+      } finally {
+        await a2aGateway(web.context).acp.stop("native");
+        if (previous === undefined) delete process.env.FLOWLET_ENABLE_ACP;
+        else process.env.FLOWLET_ENABLE_ACP = previous;
+      }
+    },
+  );
+  it(
+    "hosts a detached native turn through the real HTTP boundary and records background completion",
+    { timeout: 15000 },
+    async () => {
+      const previous = process.env.FLOWLET_ENABLE_ACP;
+      process.env.FLOWLET_ENABLE_ACP = "1";
+      const fixture = fileURLToPath(
+        new URL(
+          "../../../flowlet-agent-bridge/test-agent.mjs",
+          import.meta.url,
+        ),
+      );
+      try {
+        await command("save_a2a_agent", {
+          input: {
+            id: "managed",
+            name: "Managed",
+            protocol: "acp",
+            acp: {
+              command: process.execPath,
+              args: [fixture],
+              cwd: path.dirname(fixture),
+            },
+            enabled: true,
+            allowPrivateNetwork: false,
+            timeoutSeconds: 10,
+          },
+        });
+        const remote = new RemoteAcp(`${base}/a2a/managed`, "model-token"),
+          signal = AbortSignal.timeout(10000);
+        await remote.call("initialize", {}, signal);
+        const { sessionId } = await remote.call("session/new", {}, signal);
+        const result = await remote.call(
+          "session/start",
+          { sessionId, prompt: [{ type: "text", text: "background-count" }] },
+          signal,
+        );
+        const meta = (result._meta as any)["urn:flowlet:managed-acp:1"];
+        const abort = new AbortController();
+        await assert.rejects(
+          remote.call(
+            "session/subscribe",
+            { sessionId, runId: meta.runId, cursor: 0 },
+            abort.signal,
+            async () => {
+              abort.abort();
+            },
+          ),
+        );
+        const logs = await command("list_a2a_calls", { agentId: "managed" });
+        assert.ok(
+          logs.some(
+            (c: any) =>
+              c.method === "session/prompt" &&
+              !c.finishedAt &&
+              c.state === "TASK_STATE_WORKING",
+          ),
+        );
+        const updates: any[] = [];
+        const restored = await remote.call(
+          "session/load",
+          { sessionId },
+          signal,
+          async (f) => {
+            updates.push(f);
+          },
+        );
+        const snapshot = (restored._meta as any)["urn:flowlet:managed-acp:1"];
+        assert.equal(snapshot.state, "running");
+        await remote.call(
+          "session/subscribe",
+          { sessionId, runId: snapshot.runId, cursor: snapshot.cursor },
+          signal,
+          async (f) => {
+            updates.push(f);
+          },
+        );
+        const text = updates
+          .filter(
+            (f) =>
+              f.type === "update" &&
+              f.params.update.sessionUpdate === "agent_message_chunk",
+          )
+          .map((f) => f.params.update.content.text)
+          .join("");
+        assert.equal(
+          text,
+          Array.from({ length: 8 }, (_, i) => `turn=1,step=${i + 1};`).join(""),
+        );
+        const completed = await command("list_a2a_calls", {
+          agentId: "managed",
+        });
+        assert.ok(
+          completed.some(
+            (c: any) =>
+              c.method === "session/prompt" &&
+              c.finishedAt &&
+              c.state === "TASK_STATE_COMPLETED",
+          ),
+        );
+      } finally {
+        if (previous === undefined) delete process.env.FLOWLET_ENABLE_ACP;
+        else process.env.FLOWLET_ENABLE_ACP = previous;
+      }
+    },
+  );
+  it(
+    "isolates ACP account authentication, requires URL consent and excludes authentication content from logs",
+    { timeout: 30000 },
+    async () => {
+      const previous = process.env.FLOWLET_ENABLE_ACP;
+      process.env.FLOWLET_ENABLE_ACP = "1";
+      const fixture = fileURLToPath(
+        new URL(
+          "../../../flowlet-agent-bridge/test-auth-agent.mjs",
+          import.meta.url,
+        ),
+      );
+      try {
+        await command("save_a2a_agent", {
+          input: {
+            id: "auth-native",
+            name: "Auth",
+            protocol: "acp",
+            acp: {
+              command: process.execPath,
+              args: [fixture],
+              cwd: path.dirname(fixture),
+            },
+            enabled: true,
+            allowPrivateNetwork: false,
+            timeoutSeconds: 15,
+          },
+        });
+        const make = (dir: string) =>
+          createAcpBridge({
+            url: `${base}/a2a/auth-native`,
+            token: "model-token",
+            prefix: "TEST",
+            dir,
+            timeoutSeconds: 15,
+          });
+        let consent = true,
+          interactions = 0;
+        const a = client({ name: "account-a" }).onRequest(
+          methods.client.elicitation.create,
+          ({ params }) => {
+            assert.equal(params.mode, "url");
+            assert.equal(params.url, "https://fixture.example/login");
+            assert.ok("requestId" in params);
+            interactions++;
+            return { action: consent ? "accept" : "decline" };
+          },
+        );
+        const b = client({ name: "account-b" }).onRequest(
+          methods.client.elicitation.create,
+          () => ({ action: "accept" }),
+        );
+        const init: import("@agentclientprotocol/sdk").InitializeRequest = {
+          protocolVersion: 1,
+          clientCapabilities: { elicitation: { url: {} } },
+        };
+        const newParams: import("@agentclientprotocol/sdk").NewSessionRequest =
+          { cwd: "/client", mcpServers: [] };
+        await a.connectWith(
+          make(path.join(directory, "auth-a")),
+          async (pa) => {
+            const advertised = await pa.request(methods.agent.initialize, init);
+            assert.equal(advertised.authMethods?.[0].id, "personal");
+            assert.deepEqual(advertised.agentCapabilities?.auth?.logout, {});
+            await assert.rejects(
+              pa.request(methods.agent.session.new, newParams),
+              { code: -32000 },
+            );
+            consent = false;
+            await assert.rejects(
+              pa.request(methods.agent.authenticate, { methodId: "personal" }),
+              { code: -32000 },
+            );
+            await assert.rejects(
+              pa.request(methods.agent.session.new, newParams),
+              { code: -32000 },
+            );
+            consent = true;
+            assert.deepEqual(
+              await pa.request(methods.agent.authenticate, {
+                methodId: "personal",
+              }),
+              {},
+            );
+            const sa = await pa.request(methods.agent.session.new, newParams);
+            await b.connectWith(
+              make(path.join(directory, "auth-b")),
+              async (pb) => {
+                await pb.request(methods.agent.initialize, init);
+                await assert.rejects(
+                  pb.request(methods.agent.session.new, newParams),
+                  { code: -32000 },
+                );
+                await pb.request(methods.agent.authenticate, {
+                  methodId: "personal",
+                });
+                await assert.rejects(
+                  pb.request(methods.agent.session.load, {
+                    ...newParams,
+                    sessionId: sa.sessionId,
+                  }),
+                );
+                await pa.request(methods.agent.logout, {});
+                await assert.rejects(
+                  pa.request(methods.agent.session.new, newParams),
+                  { code: -32000 },
+                );
+                assert.ok(
+                  (await pb.request(methods.agent.session.new, newParams))
+                    .sessionId,
+                );
+              },
+            );
+          },
+        );
+        await b.connectWith(
+          make(path.join(directory, "auth-b")),
+          async (pb) => {
+            await pb.request(methods.agent.initialize, init);
+            assert.ok(
+              (await pb.request(methods.agent.session.new, newParams))
+                .sessionId,
+            );
+            await pb.request(methods.agent.logout, {});
+          },
+        );
+        assert.equal(interactions, 2);
+        const logs = a2aGateway(web.context).calls("auth-native", true);
+        for (const log of logs.filter((l) =>
+          ["authenticate", "logout", "elicitation/reply"].includes(l.method),
+        )) {
+          assert.equal(log.requestBody, null);
+          assert.equal(log.responseBody, null);
+          assert.doesNotMatch(
+            JSON.stringify(log),
+            /PRIVATE_AUTH_ERROR|DO_NOT_CAPTURE|fixture.example/,
+          );
+        }
+        const publicRuntime = new RemoteAcp(
+          `${base}/a2a/auth-native`,
+          "model-token",
+        );
+        assert.deepEqual(
+          (
+            await publicRuntime.call(
+              "initialize",
+              {},
+              AbortSignal.timeout(5000),
+            )
+          ).authMethods,
+          [],
+        );
+        await assert.rejects(
+          publicRuntime.call(
+            "authenticate",
+            { methodId: "personal" },
+            AbortSignal.timeout(5000),
+          ),
+          { code: -32601 },
+        );
+      } finally {
+        await command("delete_a2a_agent", { id: "auth-native" });
+        if (previous === undefined) delete process.env.FLOWLET_ENABLE_ACP;
+        else process.env.FLOWLET_ENABLE_ACP = previous;
+      }
+    },
+  );
   it("drains aborted A2A work before the Host closes its database", async () => {
     const created = await command("create_a2a_key", {
       name: "shutdown",

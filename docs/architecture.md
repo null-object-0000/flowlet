@@ -19,7 +19,7 @@ Flowlet 的第一阶段目标是做一个桌面优先、本地运行、多协议
 架构设计必须服务于以下边界：
 
 - 支持多协议透明转发，但不做跨协议转换。
-- 响应零改写。
+- 默认不改写业务响应；仅允许 `AGENTS.md` 第 5 节明确列出的受控兼容例外。
 - 请求侧只做 base_url、Authorization/Header 和可选 model 映射。
 - 日志旁路记录，失败不能影响主请求链路。
 - 模型列表、价格、余额、额度、用量查询只能用于异步同步和配置辅助。
@@ -30,136 +30,96 @@ Flowlet 的第一阶段目标是做一个桌面优先、本地运行、多协议
 
 ## 总体结构
 
-桌面端正式使用 `packages/flowlet-desktop`（Electron）与 `packages/flowlet-core`
-（Node Host）。`src-tauri/` 仅保留 Android 同步查看器；旧桌面、Rust 服务端和 CLI 源码
-已经移除。旧文中的 Rust 代理/Agent 模块名属于迁移前历史，实现以 Node Host 为准。
-Android 边界、保留模块及验证见 [Android Rust 裁剪](android-rust-boundary.md)。
-共享资源位于 `resources/`，跨宿主测试文件位于 `tests/fixtures/`。
-
-Node Host 提供独立的通用 A2A Agent 网关：外部 Agent 注册、专用调用密钥、JSON-RPC/SSE
-透传与任务观测。它与模型渠道、内置客户端适配器及模型计费分开，前端复用现有管理命令边界。
-新增 SQLite 表为增量扩展，Android 查看器不使用这些服务端表；协议范围、权限及存储契约见
-[A2A 网关](a2a-gateway.md)。
+Node Host 提供独立的通用 Agent 网关：登记原生 A2A 服务或 ACP stdio 程序，复用模型 Client Token，提供
+A2A JSON-RPC/SSE 入口及 `flowlet acp` 客户端桥。原生 A2A 透传，ACP 上游由官方
+a2a-go/a2aacp 辅助进程执行；ACP 客户端桥基于官方 TypeScript SDK。转换仅限共同能力，
+不改变模型协议透传原则。它与模型渠道、内置客户端适配器及模型计费分开，前端复用现有管理命令边界。
+运行环境、许可及数据兼容性详见 [ACP 适配](acp-bridge.md)。
+新增 SQLite 表通过增量迁移演进；协议范围、权限及存储契约见 [A2A 网关](a2a-gateway.md)。
+Agent 调用复用模型 Client Token，与管理凭据分开；旧专用密钥只保留兼容。Go ACP 桥继续保留。
 
 ```text
 Flowlet
-  ├─ src/                          React 前端与移动页面、领域命令边界
-  ├─ packages/flowlet-desktop/     Electron main/preload、窗口、托盘、抓取、凭据桥
-  ├─ packages/flowlet-core/src/    Node Host
-  │  ├─ config/ catalog/          配置快照、预设、规范模型目录
-  │  ├─ proxy/ storage/           模型转发、日志、用量和数据库迁移
-  │  ├─ agent/ desktop/           本机 Agent 接入与桌面命令
-  │  ├─ web/ host/                Web 白名单 API、周期任务和生命周期
-  │  └─ device/ services/         设备同步与账号工作区服务
-  ├─ src-tauri/src/               Android 查看器
-  │  ├─ lib.rs mobile_commands.rs  移动入口与 17 条移动命令
-  │  └─ core/                    同步 DTO、S3 读取、LAN 客户端、SQLite 与同步租约
-  ├─ resources/                  图标、模型目录、可选 Agent 扩展源码
-  └─ tests/fixtures/              真实上游与同步协议测试文件
+  ├─ src/                              React 19 + Semi Design + TanStack Query
+  │  ├─ domains/                       类型化领域命令
+  │  └─ platform/
+  │     ├─ host/                       Node HTTP 命令与错误边界
+  │     ├─ desktop/                    Electron 窗口/对话框/固定事件 bridge
+  │     └─ web/                        同源 HTTP 与登录态
+  ├─ packages/flowlet-desktop/src/      Electron main / preload / 平台能力
+  ├─ packages/flowlet-core/src/
+  │  ├─ index.ts                       startHost：SQLite/代理/Web/调度装配
+  │  ├─ config/index.ts                默认加载、运行时快照与路由补齐
+  │  ├─ catalog/                       模型身份、规格与价格目录来源
+  │  ├─ proxy/                         监听、转发、路由、捕获与身份识别
+  │  ├─ storage/                       SQLite schema/migration、查询与 .flcap
+  │  ├─ web/                           显式 HTTP 命令、权限和管理鉴权
+  │  ├─ desktop/                       仅本机 Host 注册的桌面命令
+  │  ├─ agent/                         环境、全局配置、账号、原生会话
+  │  ├─ device/                        设备身份、LAN 与密钥访问
+  │  ├─ services/                      S3 与加密账号工作区
+  │  └─ host/                          周期维护与捕获清理 worker
+  ├─ packages/flowlet-core/test-fixtures/ 真实上游初始文件
+  ├─ packages/flowlet-agent-bridge/     官方 Go A2A/ACP 辅助程序
+  ├─ packages/flowlet-cred/             Node CLI 与客户端桥
+  ├─ resources/icons/                  桌面图标
+  ├─ resources/catalogs/               随包 models-cn / models.dev 快照
+  ├─ resources/agent-plugins/          可选受管 Agent 扩展
+  ├─ model-catalog.json                模型身份白名单、归属与别名
+  └─ plugin-registry.json              受控渠道、目录与 Agent 声明
 ```
 
-应用无条件加载 `src` 中的 Semi Design 前端。旧 Mantine 前端、`ui.version` 入口选择和 legacy fallback 已删除。前端分层与依赖方向见 `AGENTS.md` 第 10 节「前端开发原则」。
+当前仅维护 Electron + Node/TS 和 Web/Docker，不保留 Rust/Tauri 回滚宿主、移动工程、
+旧构建或跨语言对拍链路。历史迁移与审计文档置顶标记“已归档”，不得代替当前规范。
 
 ### Core 与 Host 边界
 
-`packages/flowlet-core/src/index.ts` 装配配置、SQLite、模型代理与管理 HTTP
-API。Electron main 使用同进程 Node Host，平台能力只通过 `DesktopHostBridge` 调用；
-Web/Docker 使用同一份核心，但只注册明确允许的 Web 命令。管理凭据与模型调用密钥分离，
-桌面客户端模式只做远程管理反代，不开放本机能力。
+`packages/flowlet-core/src/index.ts` 的 `startHost()` 统一装配配置、SQLite、设备身份、
+代理、管理 HTTP API 与后台调度。Electron main 同进程调用它；独立 Node/Docker 从同一入口运行。
+Node 以这些实际模块完成服务装配，不应照搬旧宿主类名当成当前实现。
 
-Android 以 `flowlet-mobile.sqlite` 保存已同步设备、账号资源、用量和会话摘要，
-只向远端 S3/LAN 发起读取及显式权限回复；不启动代理、LAN 服务端，不扫描本机 Agent。
-数据库迁移沿用裁剪前的完整 schema，避免升级时丢失旧缓存或改变存量数据。
+前端负责产品判断和流程编排，Node 提供细粒度命令、幂等生命周期、持久化与安全边界。
+调用链为 `pages → features → domains → platform/host → POST /api/commands/{command}`。
+Web dispatch 位于 `web/commands.ts`，授权为 `web/permissions.ts` 的显式声明；
+`desktop/commands.ts` 只在 `ctx.desktop` 存在时注册桌面能力，HTTP 不开放任意宿主操作。
 
-桌面生命周期与数据目录见 [Electron 桌面宿主](desktop-electron.md)，
-Web 管理认证与部署见 [Docker 部署](docker.md)。
+Electron 平台能力由 `packages/flowlet-desktop/src/bridge.ts` 实现 `DesktopHostBridge`，
+core 只通过 `ctx.desktop.host.invoke(channel, payload)` 调用，禁止在命令层导入 electron。
+窗口、文件对话框与固定事件由 preload 的受控 bridge 提供，不暴露任意 IPC 或 Node API。
 
-渠道模型同步与余额入口分别位于 `packages/flowlet-core/src/web/model-sync.ts`、
-`web/balance.ts` 和 `web/qwen-platform.ts`，配置与端点解析由 `config/`、`web/config-state.ts`
-提供。新增能力在 Node 类型化边界维护，不向 Android crate 添加渠道 Adapter。
+桌面 `host` 模式启动本机 Host，`client` 模式只用本机 Client Gateway 反代远程 Web 白名单。
+client 模式不提供本机 Agent 配置、抓取、跨设备同步或自启；远程 token/Cookie 留在主进程，
+不得交给 renderer。详见 [Electron 宿主](desktop-electron.md)。Web/Docker 功能边界、鉴权、
+端口与数据卷见 [Docker 部署](docker.md)。
 
 ### 模型目录边界
 
-仓库根目录 `model-catalog.json` 是 Flowlet 支持模型身份的单一事实源，固化规范模型 ID、
-官方渠道归属、上游别名与 `models-cn` provider 映射。Node Host 加载并校验目录，前端通过 TypeScript JSON module 读取同一文件；
-Android 只为旧数据库迁移读取该目录；模型白名单、规范化、品牌归属和
-动态规格目录查找不再分别维护硬编码映射。
+根 `model-catalog.json` 是模型规范 ID、官方归属与别名的单一事实源，Node 的
+`catalog/index.ts` 与前端读取同一声明。`resources/catalogs/` 的规格/价格快照是补充来源，
+运行时目录同步不得扩大支持白名单。`config.json.channels_config.default_exposed_models`
+不是另一份白名单；新增模型须同时验证真实上游列表、用户选择、协议和规范身份。
 
-`config.json.channels_config.default_exposed_models` 仍用于渠道预设漂移检测，不决定全局
-白名单。运行时同步的 `models-cn.json` / `models-dev.json` 只补充规格与价格，不能动态扩大
-可开放模型范围。修改内置模型目录需要重新构建应用；同步规格和价格无需重启。
-模型服务中的 OpenRouter 模型规格按 `models-cn → models.dev` 解析；
-Node Host 只向前端返回 models.dev 的 `openrouter` provider 子目录。两份目录都未收录时不展示推测规格。
+### 插件和 Agent 边界
 
-### 插件注册边界
+`plugin-registry.json` 只声明受控贡献，不加载第三方动态脚本、动态库或任意命令。
+当前 Node 入口为 `agent/registry.ts`、`agent/environment.ts`、`agent/adapters/index.ts`、
+`agent/sessions/` 与 `proxy/identity.ts`（相对 `packages/flowlet-core/src/`）。
+四类 Environment / Global Config / Session / Identity 能力必须按同一声明组合并保持一致；
+新增 Agent 不得复制出互相漂移的 roster，未知适配器必须明确失败。
 
-`plugin-registry.json` 是内置扩展贡献的声明式入口，目前注册三种贡献：`channel`、
-`model-catalog` 和 `agent`。它统一控制内置渠道顺序、模型目录来源，以及 Agent 的身份、
-展示元数据、环境检测适配器 ID、全局配置适配器 ID、协议端点和 npm 版本来源。渠道贡献也
-显式声明预设适配器 ID，不再假设贡献 ID 必须等于底层实现 ID。Node Host 与前端使用同一
-清单；当前适配器化清单为 schema v4，启动时校验插件 ID、贡献 ID、必填适配器、会话客户端
-归属、可选配置能力及编译期实现。
+全局配置遵循官方公开格式、备份受管字段、幂等应用和完整恢复，不改 Agent 程序或安装包。
+结构化写入必须用 `packages/flowlet-core/test-fixtures/` 的真实上游文件验证
+`inspect → apply → reapply → disable optional capability → restore`，每步重新解析格式。
+可选扩展源码位于 `resources/agent-plugins/`；默认不开启，不作为基础 Provider 接入前提。
+前端手动片段必须与 Node 一键写入一致。原生会话只读，不能按文件时间猜请求归属。
 
-注册表只声明能力，具体渠道同步、余额查询、Agent 安装检测和全局配置写入仍由编译进应用的
-受控适配器实现；同一适配器可以被多个声明式贡献复用，但未知适配器会在注册表加载时明确失败。
-当前不加载第三方动态库、不执行插件脚本，也不允许插件绕过类型化 command、
-SQLite 或运行时配置快照直接修改代理状态。修改内置注册表需要重新构建应用。
-
-Node Host 的 Agent 元数据以 `packages/flowlet-core/src/agent/registry.ts` 为统一入口，
-产品贡献由根 `plugin-registry.json` 声明；新增 Agent 需同步声明、元数据、环境检测、
-配置写入、会话解析和身份识别，并由契约测试验证。不存在 Rust `AgentPluginBundle`
-或可供桌面复用的 Rust Adapter。
-
-前端 Agent 概览使用 `useQueries` 按注册表一次性创建环境探测 Query，并通过统一的
-`useAgentGlobalConfig(agentId)` 处理配置检查、写入和恢复；领域 command 只保留带 `agentId`
-的通用边界。新增已注册 Agent 不再复制专用 Query/Mutation Hook，但仍必须提供注册表声明的
-Node Host 类型化环境与全局配置适配器。接入抽屉同样通过 `globalConfigAdapterId` 选择前端
-`AgentAccessAdapter`，由适配器提供安装名称、额外状态、配置开关、写入选项和手动配置片段；
-通用 SideSheet 不再按 Agent ID 维护条件分支。Surface 是受控能力枚举：`cli` 表示终端交互面、
-`desktop` 表示原生桌面面、`web` 表示本机 Web；分发方式（如 npm/npx）不再冒充产品 Surface。
-Codex 手动配置中的模型目录按所选模型从前端已加载的 `models-cn` 目录动态生成，规则与 Node Host
-`agent/models.ts` 对齐，不再读取仓库静态快照。前端接入实现分别位于
-`features/agent-access/agent-access-adapters/`，统一 `agentAccessAdapter()` 入口保持稳定。
-
-Node Host 环境检测位于 `agent/environment.ts`，公共路径解析位于 `agent/paths.ts`，
-版本查询位于 `agent/version.ts`；入口按 `environmentAdapterId` 选择实现。
-未知环境适配器明确失败，不回退到其它 Agent。
-
-DeepSeek Harness 是首个 `web` Surface 演练：环境 Adapter 分别报告 `~/.dsh` 数据目录、
-`127.0.0.1:3080` Web 运行状态与 PATH 中稳定的 `dsh` 启动入口。`runtime_running` 明确区分
-“已发现安装/数据目录”和“Web 正在运行”；无歧义时可从 `npx` 临时缓存只读识别包版本，但临时缓存不视为可调度安装。
-
-Node Host 全局配置入口位于 `agent/adapters/index.ts`，按 `globalConfigAdapterId`
-提供 inspect / apply / restore；各 Agent 文件承载格式解析、受管字段、备份和恢复。
-公共 JSONC/TOML/YAML 编辑、文件事务和报告分别由 `agent/` 的共享模块提供。
-设备同步按 Agent 描述解析配置适配器 ID，不假设产品 ID 与实现 ID 相同。
-
-每个包含结构化文件改写的 Global Config Adapter 都应提供基于真实上游初始文件的生命周期契约：
-`inspect -> apply -> reapply -> disable optional capability -> restore`，并在每一步重新用上游格式解析器
-验证语义有效、幂等与原字节恢复。DSH 当前固定了官方 `PROFILE_PATCH_TEMPLATE` 作为回归 fixture。
-
-DeepSeek Harness 的 `settings.yaml` / `.credentials.yaml` 会热加载。Flowlet Global Config
-Adapter 解析其 Flowlet Provider、Client Token、当前默认 provider/model 与环境覆盖；一键接入
-直接安全合并 DSH 官方 YAML，不依赖 Web 进程。写入使用与 DSH 相同的相邻文件独占锁协议，
-通过临时文件替换与两文件事务回滚保证并发和原子性，并保留非受管字段与注释。写入前仅备份
-`llm-pi-ai.providers.flowlet`、`agent-default-model.provider/model` 与专用凭据；恢复只还原这些
-受管路径。复杂行内 YAML 无法定点修改时明确失败，不做整文件猜测重写。DSH 运行中会热加载，
-未运行时在下次启动读取配置。
-DSH 基础接入不安装插件、扩展或 Hook，不修改其包与运行时代码；环境和原生会话读取保持只读。
-精确会话关联是默认关闭的高级选项，只有用户显式启用时才
-向已初始化 Profile 部署可恢复的受管 Cordis 桥。内部 Plugin Registry 只是 Flowlet 的受控能力声明。
-
-Agent 声明包含 `sessionAdapterId`、`identityAdapterId` 与 `sessionTypes`。
-Node Host 的原生会话目录、摘要、同步和时间线实现位于 `agent/sessions/`，
-元数据来自 `agent/registry.ts`。Codex 区分 `codex-cli` 与 `codex-desktop` 两类会话；
-DeepSeek Harness 读取原生已提交事件并明确拒绝不支持的格式版本。
-实时请求与历史日志修复均复用 `proxy/identity.ts` 的身份识别；上游转发前由
-`proxy/http.ts::applyRequestHeaders` 剥离 Flowlet 保留头。
-
+SQLite 是正式持久化基线；`storage/index.ts` 与 `storage/schema.ts` 负责现有 schema 和迁移，
+不得直接重建现有用户库。Node 行为验收依赖测试与端到端冒烟，而不是旧源码或静态命令计数。
+`npm run node:commands` 只检查名称、注册和 Web 权限白名单，不证明参数/返回值或行为 100% 覆盖。
 
 ## 当前阶段核心模型
 
-LongCat + DeepSeek first 阶段使用三层概念：
+正式数据模型使用三层概念：
 
 ```text
 渠道 Channel
@@ -169,9 +129,9 @@ LongCat + DeepSeek first 阶段使用三层概念：
 模型 Model
 ```
 
-- Channel 是服务商模板，当前首发渠道是 LongCat 和 DeepSeek。
+- Channel 是服务商模板，支持范围见 `support-matrix.md`。
 - Account 是用户在某个渠道下配置的一组访问身份；每个账号只有一个参与模型请求和路由的 API Key。OpenRouter 可额外保存一个只读账户 Credits 的 Management Key，该辅助凭证不参与代理请求。
-- Model 归属于渠道，不归属于账号，例如 LongCat-2.0。
+- 模型规范身份决定官方归属；实际路由渠道/账号独立，同一模型可以由多个渠道承载。
 
 路由候选使用：
 
@@ -187,7 +147,7 @@ Channel + Account + Protocol + Model
 127.0.0.1:18640  多协议透明代理端口
 ```
 
-后续如需要管理 API，优先通过 Host command 给桌面 UI 使用；Docker / Web Console 阶段再引入独立管理端口。
+管理 API 与模型入口分离：独立 Node Host 默认 8080 管理端口，Electron 使用回环随机管理端口；Docker 映射见 `docker.md`。
 
 ## 协议入口
 
@@ -255,7 +215,7 @@ Anthropic-compatible Channel Account
 - 替换上游 `Authorization` Header 或 `X-Api-Key` Header。
 - 必要时用路由的 `upstream_model` 替换入站规范模型 ID（入站别名归一发生在路由匹配之前）。
 
-响应侧不做业务改写：
+响应侧默认不做业务改写（`AGENTS.md` 第 5 节受控字段补全例外除外）：
 
 - 不改 status code。
 - 不改 response body。
@@ -263,31 +223,20 @@ Anthropic-compatible Channel Account
 - 不补 `usage`。
 - 不解析或重组 SSE。
 
-## 运行时配置快照
+## 运行时配置快照与后台任务
 
-渠道模板、渠道账号、路由候选、路由规则和模型身份（`virtual_models`）由 Node Host 端
-`config/index.ts::RuntimeConfig` 发布带单调递增 `revision` 的配置快照。SQLite 仍是持久化事实源；配置 mutation 只有在持久化成功后
-才发布下一版内存快照。
+`config/index.ts` 的 `RuntimeConfig` 以 revision 发布完整配置；SQLite 成功持久化后才更新
+内存快照。代理同一次请求必须持有同一快照，不能把不同 revision 的渠道、账号、路由与规则拼接。
+新请求读取新快照，旧请求不应因用户保存配置中断。监听、Client Token 和捕获配置保持各自生命周期。
 
-代理处理单个请求时只读取一次当前快照，并在该请求的完整路由过程中保留同一份快照对象引用。因此同一请求使用的渠道、账号、路由和规则必定属于同一
-revision，不会观察到多个配置集合依次更新时的中间状态。旧请求可以继续安全使用旧快照，
-新请求自动读取最新 revision，无需重启代理。
-
-路由性能分数和轮询游标属于易变运行态，不进入配置快照；Client Token、监听地址和日志捕获
-配置也保持各自现有的生命周期。该快照机制没有改变 SQLite 表结构或 `config.json` 字段。
-
-## 后台任务运行时
-
-Node Host 的持久化任务与事件记录由 `storage/background-jobs.ts` 管理；
-周期清理由 `host/scheduler.ts` 编排，桌面 Agent、渠道资源与同步命令在各领域模块中执行。
-任务页通过类型化命令查询持久化历史，运行中的状态和持久化任务记录应保持区分。
-
-Android 的 `src-tauri/src/core/job_runtime.rs` 是独立的移动同步排他租约，
-只防止手动/后台 pull 在同一作用域重入，不是桌面任务调度器。
+`storage/background-jobs.ts` 保存任务与事件，并提供进程内取消支持；桌面各领域负责租约去重，
+`host/scheduler.ts` 提供周期维护。不得把旧宿主的统一 RAII `JobRuntime` 类型声称为 Node 已实现。
+必须保留同作用域防重入、取消、超时和中断恢复的行为要求，失败不影响代理主链路。
+React 的 Agent 同步编排、固定事件与后台周期须复用执行槽，避免 StrictMode 或隐藏/恢复产生重复定时器。
 
 ## Agent 本机环境探测
 
-Agent 接入向导通过只读 Host command 探测本机 CLI 环境，前端不直接读取文件系统或执行 Shell。调用链为：
+Agent 接入向导通过只读 Node command 探测本机 CLI 环境，前端不直接读取文件系统或执行 Shell。调用链为：
 
 ```text
 Agent 接入组件
@@ -298,18 +247,18 @@ Agent 接入组件
 
 Claude Code 探测同时检查 PATH 和官方常见安装位置，返回当前主安装、全部候选安装、可执行文件路径、安装目录、版本及安装方式。OpenCode 探测同时覆盖 CLI 与 Desktop：CLI 检查 PATH、原生脚本、npm、Bun 等常见位置并执行版本命令；Desktop 检查各平台常见应用位置且不会启动桌面进程。ChatGPT（Codex）同样同时探测 Desktop 与 Codex CLI；CLI 覆盖 PATH、npm 和官方独立安装目录，并通过 `codex --version` 读取版本。保留全部候选用于识别多版本或 CLI/Desktop 并存；探测结果只存在于 TanStack Query 内存缓存，不写入 SQLite 或 `config.json`。
 
-Codex CLI 当前支持安装探测、账号用量复用和原生会话读取。Codex 与 Claude Code、OpenCode、Pi 同为标准一等 Agent，由 `agent_global_config` 模块一键写入 `~/.codex/config.toml`（`[model_providers.flowlet]` 经 Responses wire API 指向本地代理、`requires_openai_auth = true`）与 `~/.codex/config.toml`，受管字段先备份再写入、恢复时还原；Codex CLI、ChatGPT 桌面端与 VS Code 插件共享同一份配置。账号观测（订阅用量、套餐、Credits、重置机会）承载于概览页渠道账号卡片的伪账号行——该伪账号只读、不参与路由、不开放编辑，行点击打开只读详情抽屉。当前准确支持范围见 [`support-matrix.md`](support-matrix.md)。
+Codex CLI 当前支持安装探测、账号用量复用和原生会话读取。Codex 与 Claude Code、OpenCode、Pi 同为标准一等 Agent，由 `agent/adapters/` 模块一键写入 `~/.codex/config.toml`（`[model_providers.flowlet]` 经 Responses wire API 指向本地代理、`requires_openai_auth = true`）与 `~/.codex/config.toml`，受管字段先备份再写入、恢复时还原；Codex CLI、ChatGPT 桌面端与 VS Code 插件共享同一份配置。账号观测（订阅用量、套餐、Credits、重置机会）承载于概览页渠道账号卡片的伪账号行——该伪账号只读、不参与路由、不开放编辑，行点击打开只读详情抽屉。当前准确支持范围见 [`support-matrix.md`](./support-matrix.md)。
 
 Antigravity 订阅额度也由概览页渠道账号卡片承载，但使用独立只读观测报告，而不是持久化渠道账号。
 `useAntigravityAccounts -> query_antigravity_accounts` 并行组合 Google OAuth 远端额度与本地服务观测。
-`antigravity_oauth` 负责浏览器授权、PKCE/state 回调校验、独立离线授权保存、令牌续期和远端额度查询；
+`agent/antigravity-oauth.ts` 负责浏览器授权、PKCE/state 回调校验、独立离线授权保存、令牌续期和远端额度查询；
 授权后无需保持 Antigravity 运行。授权数据保存在数据库同级 `antigravity-accounts`，与客户端凭据隔离，
 不安装扩展、不写客户端配置、不参与代理路由。自动刷新由前端每两分钟触发，失败保留上次成功快照并标记过期；
 权限不足或无实测额度时显示错误，不将模型可用性当作 100% 额度。本地发现与授权账号按邮箱去重，授权账号优先。
 详情和兼容边界见
 [`antigravity-account.md`](antigravity-account.md)。
 
-Claude Code 用户级全局配置由独立的 `agent_global_config` 模块管理。前端只读取脱敏状态并触发应用或恢复；Rust 解析 `CLAUDE_CONFIG_DIR` / `~/.claude/settings.json`，安全合并 Flowlet Base URL、Client Token 和模型别名映射。修改前只备份受管字段，恢复时不覆盖用户后续新增的其他 Claude 设置。完整字段和优先级见 [`claude-code-global-config.md`](claude-code-global-config.md)。
+Claude Code 用户级全局配置由独立的 `agent/adapters/` 模块管理。前端只读取脱敏状态并触发应用或恢复；Node 解析 `CLAUDE_CONFIG_DIR` / `~/.claude/settings.json`，安全合并 Flowlet Base URL、Client Token 和模型别名映射。修改前只备份受管字段，恢复时不覆盖用户后续新增的其他 Claude 设置。完整字段和优先级见 [`claude-code-global-config.md`](./claude-code-global-config.md)。
 
 OpenCode CLI 与 Desktop 共用用户级配置。Flowlet 在 `~/.config/opencode/opencode.jsonc`（或已有的 `opencode.json`）中结构化合并 `provider.flowlet`、`model`（主模型）与 `small_model`（快速模型）；Flowlet 不再修改 `server.hostname` / `server.port`，重新应用配置时会清理由短暂发布版本写入的固定端口字段并恢复备份原值。Client Token 单独写入 `~/.local/share/opencode/auth.json` 的 `flowlet` 凭据项。JSONC 修改保留未受管字段和注释；配置与凭据均先备份受管值，再支持恢复。完整行为见 [`opencode-global-config.md`](opencode-global-config.md)。
 
@@ -348,44 +297,16 @@ Channel Account 是用户在某个渠道下配置的一组访问身份：
 
 当前版本明确一个账号只对应一个路由 API Key，不引入通用 Credential 概念。OpenRouter 的 Management Key 是渠道专用辅助字段，只调用官方 `/credits`，不会进入请求转发。普通用户不需要理解 `base_url`、`auth_type`、`headers_json` 等技术字段。UI 默认展示“选择渠道、填写账号 API Key、选择模型、测试连接、保存并启用”，高级设置再暴露底层字段。
 
-## Channel Capability Adapter
+## Channel 能力边界
 
-渠道插件通过根目录 `plugin-registry.json` 的 `channelId -> adapterId` 绑定编译进 Rust 的
-Capability Adapter。`ChannelPreset.supports_*` 继续声明产品上是否开放某项能力，Adapter
-负责创建内置预设，并选择模型同步、官方余额查询、控制台抓取策略和非标准上游路径的具体实现；能力只有在声明与实现同时存在时
-才可调用。同一 Adapter 可以被多个行为兼容的渠道贡献复用，command 不再按 `channel_id`
-维护分支。
-
-统一入口位于 `packages/flowlet-core/src/web/model-sync.ts`，七个内置渠道的能力声明与异步能力
-入口分别位于 `channel_capability_adapter/adapters/`；父模块只保留注册表解析、能力门控以及模型同步
-和余额查询的统一执行入口。注册项直接持有类型化异步函数，不再由父模块通过策略枚举二次分发：
-
-```text
-Channel contribution (plugin-registry.json)
-  -> adapterId
-    -> model sync function
-    -> balance query function (optional)
-    -> OpenAI path policy
-    -> builtin preset factory
-    -> console scrape and login-page policy (optional)
-```
-
-认证方式与端点地址仍由 `ChannelPreset` / `config.json` 提供，Adapter 不复制 API Key、Base URL
-或 `supports_*` 配置。路径策略会在代理构建最终上游 URL 时读取，但不改变协议和报文；模型同步与
-余额查询只用于异步同步和配置辅助。主请求转发仍然走 `proxy`，响应仍然零改写。
-
-官方余额的 HTTP 请求、渠道响应 DTO 与解析错误现在由 DeepSeek、Kimi、OpenRouter 各自的 Adapter
-承载。控制台抓取的 WebView 生命周期、阶段等待和响应缓冲仍由 `packages/flowlet-desktop/src/scrape.ts` 统一维护；
-LongCat 的业务 URL 分类、资源包列表合并/完成条件，以及 Qwen Token Plan 的响应分类由对应 Adapter
-提供，公共抓取层不再识别渠道专属 URL 或响应结构。
-
-`presets::builtin_channel_presets()` 只保留兼容入口，实际按注册顺序调用 Adapter 的预设工厂；
-启动契约会校验工厂返回的 `ChannelPreset.id` 必须与渠道贡献 ID 一致，防止错误预设写入 SQLite。
-控制台抓取脚本、端点和必需响应槽位仍由 `config.json` 提供；Adapter 只解析账号资源模式对应的
-抓取模式 key，并声明可判定为登录页的 URL 规则。`supports_scrape_balance` 未开启时，即使 Adapter
-存在策略也不会启动抓取。
-
-同步任务失败不能影响 AI 请求转发。失败信息只写入本地同步状态、快照表或 UI 提示。
+渠道能力必须同时有声明与实现。Node 当前的模型同步、余额、地址与抓取入口分别位于
+`web/model-sync.ts`、`web/balance.ts`、`web/config-state.ts` / `proxy/http.ts`、
+`desktop/scrape.ts` 与 `scrape/`（相对 `packages/flowlet-core/src/`）。
+不得照旧目录名声称 Node 已有一个统一的 Channel Capability Adapter 类。
+新增渠道必须核对 `plugin-registry.json`、`config.json`、SQLite 升级及这些真实入口，
+保持渠道专属解析隔离、共享路径不扩散特例、不支持能力明确报错。
+认证与端点来自配置，不复制 API Key 或另一份地址表。余额/目录同步失败不能影响真实模型请求。
+端到端流程与验收见 [渠道接入指南](channel-integration.md)。
 
 ## Core 模块
 
@@ -431,7 +352,11 @@ API Key 字段保留独立类型，方便后续接入系统密钥链或本地加
 
 渠道资源自动同步在应用启动约 30 秒后首次执行，之后每 5 分钟执行一轮。已启用、使用官方端点且渠道声明支持余额查询的 DeepSeek / Kimi 账号直接调用官方余额 API，不受历史 `resource_sync_mode` 字段影响；配置了自定义 Base URL 的账号不得假定中转服务兼容官方余额接口，因此跳过自动查询。支持控制台抓取的账号仍使用 `channel_accounts.resource_sync_mode` 记录同步方式：`manual` 由用户维护余额或资源包，`auto` 由隐藏 WebView 使用页面自身的 Cookie、签名和请求周期同步。Qwen Token Plan 与 LongCat hybrid 固定使用 `auto`，账号编辑器不提供手动维护入口；SQLite 迁移会把历史 Qwen Token Plan 账号归一化为 `auto`，其他旧账号迁移后默认保持 `manual`。
 
-两类账号由同一个 Rust 周期命令筛选并串行执行，以 `job_type = channel-resource-sync` 写入任务日志，共用防重入保护；任务汇总以 `officialApiAccounts` 和 `consoleAccounts` 区分同步方式。聚合抓取只接受精确匹配的业务 API，并按页面阶段等待配置声明的必需响应槽位，页面 document、监控埋点或普通用量明细不得触发阶段完成。后台控制台抓取同一时刻只处理一个账号：按该账号独立的数据目录创建隐藏 WebView，完成或失败后立即关闭，再处理下一个账号；Cookie / Local Storage 等登录态保留在数据目录中，不依赖 WebView2 进程常驻。每个账号一个独立 profile（`scrape-webview-<account_id>`），与主窗口 profile（`main-webview`）隔离，避免多个抓取窗口共享默认目录时后一个继承前一个的登录态。WebView 数据根目录由 `core::webview_profile::webview_data_root` 解析：便携版（exe 旁存在 `portable.tag`）落在 exe 旁 `data/webview` 子目录，随整个便携目录随身拷贝，与根目录的 `config.json` / `flowlet.sqlite` / `logs` 分离便于管理；安装版落在 `%LOCALAPPDATA%\<identifier>`。便携版首次启动时会把旧位置的 `main-webview` / `scrape-webview-*` 登录态迁移到 exe 旁（幂等，目标已存在即跳过；迁移失败仅告警不阻塞启动）。后台同步遇到登录失效或验证码时不会弹出窗口，只记录渠道、账号标识和缺失槽位，并把该账号标记为等待人工交互；后续周期直接跳过，避免打断用户登录。只要存在符合自动同步条件的账号，每轮调度都必须创建任务日志；等待人工交互的账号要逐个写入跳过原因，即使本轮全部账号都被跳过也要完成任务并汇总 `skippedAccounts`，不得在创建任务前静默返回。用户从账号编辑页点击“立即刷新”并完整抓取成功后清除该标记，后续周期按需重建 WebView 并复用该账号持久化的登录态。
+渠道资源同步复用 Node 命令与后台任务，必须保留防重入与逐账号结果。控制台抓取仅在
+Electron 本机 Host 可用，由 `packages/flowlet-desktop/src/scrape.ts` 的 CDP 捕获与
+per-account partition 隔离登录态；不依赖旧 WebView 目录。抓取必须等待描述符的业务槽位，
+不能用页面文档或埋点替代成功。登录失效/验证码应提示人工处理，后台不得反复弹窗或伪造成功。
+Qwen 已有 HTTP 平台登录路径，见 `web/qwen-platform.ts` 与 `channel-integration.md`。
 
 ### sync
 
@@ -492,7 +417,7 @@ SQLite 当前保存本地配置、日志、用量和同步快照，核心表包�
 多设备共享使用最小设备快照：`device_usage_snapshot` 返回设备 ID、身份
 创建时间、展示名称、平台、Flowlet 版本、快照生成时间、当前本地时区偏移，以及按设备
 本地自然日聚合的请求数和 Token 分项。快照版本 2 额外携带最近 180 天按设备本地自然小时
-聚合的请求数与总 Token，供移动端周视图按 3 小时时段展示真实的 7×8 热力图；版本 1 快照继续兼容
+聚合的请求数与总 Token，供桌面用量视图展示真实的 7×24 逐小时热力图；版本 1 快照继续兼容
 导入，只是没有小时视图数据。快照版本 3 增加桌面端已知 Agent 的安装摘要和 Flowlet 接入状态：
 只同步 Agent ID/名称、CLI 或桌面端安装面、安装方式、版本、全局配置识别结果，以及最近同步的
 会话中是否存在经过 Flowlet 的观测记录；不携带可执行文件路径、配置文件路径或任何凭据。
@@ -505,7 +430,7 @@ SQLite 当前保存本地配置、日志、用量和同步快照，核心表包�
 不做截断。快照仍不携带渠道账号、凭据、Header 或代理请求 Body，但最后交互本身
 属于敏感会话正文，远端存储必须按敏感数据管理。单个远端对象设有 64 MiB 完整快照硬限制，
 超限时拒绝整个对象，不静默裁剪会话内容。版本 1 至 3 快照继续兼容导入，缺失的最后交互按空处理。
-快照版本 7 在会话摘要中增加可选的 Agent 原生累计 Token、原生轮次与截断标记。移动端对未经过
+快照版本 7 在会话摘要中增加可选的 Agent 原生累计 Token、原生轮次与截断标记。共享会话对未经过
 Flowlet 的会话使用这些原生指标；原生轮次不冒充 HTTP 请求数，原生数据无法提供的失败数也不显示为 0。
 快照版本 8 在每日汇总中增加经过 Flowlet 代理且已成功计价请求的 `estimatedCost`；旧快照缺失该字段时
 按 0 兼容，不根据 Token 反向猜测价格。快照版本 9 在小时汇总中增加 `unknownCount`，使周视图选中
@@ -516,14 +441,14 @@ Flowlet 的会话使用这些原生指标；原生轮次不冒充 HTTP 请求数
 导入的小时汇总写入只读共享表 `device_hourly_usage`。历史用量修复后重新生成快照即可按
 `(device_id, date)` 更新日汇总，并用较新的版本 2 快照整体替换该设备的小时窗口，无需重启代理。
 
-快照版本 13 增加可选 `accountResources`，用于移动端只读查看工作区级账号资源。普通渠道账号
+快照版本 13 增加可选 `accountResources`，用于桌面设备间只读共享工作区级账号资源。普通渠道账号
 只有同时具备稳定 `workspace_account_id`、已启用、符合渠道资源自动同步条件且存在成功资源快照时
 才会发布；Codex 只发布存在订阅窗口或 Credits 的已登录账号。字段仅包含账号展示身份、套餐、
 余额/资源包聚合值、额度窗口、重置/到期时间、观测时间与过期标记，不包含 API Key、Management
 Key、Base URL、Cookie、原始抓取 JSON 或错误全文。接收端写入独立只读表
 `device_account_resources`，按稳定账号 ID 选择 `observed_at` 最新的设备观测，因此同一账号不会按
-多台桌面重复出现。账号资源属于工作区，不进入设备页；移动端概览提供摘要入口，完整列表使用独立
-二级页。移动端仍不持有账号工作区密钥，也不直接请求渠道上游。
+多台桌面重复出现。账号资源属于工作区；资源摘要与账号凭据同步是独立边界，
+设备快照不携带账号工作区密钥，也不因导入快照而直接请求渠道上游。
 
 设置页可把当前设备快照导出为版本化 `flowlet-device-usage` JSON 文件，并在另一设备先
 预览再导入。导入数据写入独立的 `known_devices` / `device_daily_usage` /
@@ -541,15 +466,14 @@ Flowlet 代理费用；模型与渠道明细缺失时明确显示为不可用，
 当前设备使用本次读取本地实时汇总的时间。
 
 远程同步第一阶段使用通用 S3-compatible 适配器，连接信息存入 SQLite `app_meta`，
-`Secret Access Key` 单独存入 Windows Credential Manager、macOS Keychain 或 Linux
-Secret Service，不写入 `config.json`、导出包、任务日志或错误消息。配置保存、连接测试
+`Secret Access Key` 通过 Electron keyring bridge 单独存入 safeStorage 加密文件，兼容读取旧 OS 凭据条目，不写入 `config.json`、导出包、任务日志或错误消息。配置保存、连接测试
 和手动同步均为热更新，不影响代理运行。
 
 桌面端可在同一 S3 空间中显式启用“渠道账号工作区”。工作区对象固定为
 `<prefix>/flowlet/v1/workspace/channel-accounts.enc`，使用独立随机 32-byte 密钥执行
-ChaCha20-Poly1305 端到端加密；密钥保存在桌面系统凭据库，并且只通过用户主动复制的
-“桌面端账号工作区接入包”迁移到另一台桌面设备。普通 S3 移动端连接包和设备快照均不携带
-该密钥，因此移动端无法解密渠道 API Key。
+ChaCha20-Poly1305 端到端加密；密钥通过 Electron keyring bridge 保存在 safeStorage 加密文件，并且只通过用户主动复制的
+“桌面端账号工作区接入包”迁移到另一台桌面设备。普通 S3 连接包和设备快照均不携带
+该密钥；仅连接设备同步不能解密渠道 API Key。
 
 账号工作区只统一以下全局字段：稳定 `workspace_account_id`、渠道、账号名称、API Key、
 工作区默认 OpenAI / Anthropic Base URL 与归档标记。SQLite 使用
@@ -569,7 +493,7 @@ ChaCha20-Poly1305 端到端加密；密钥保存在桌面系统凭据库，并�
 `<prefix>/flowlet/v1/devices/<deviceId>/snapshot.json`。每台设备只写自己的对象，
 同步时分页列举同一前缀、逐个下载并复用本地数据包校验与幂等导入；单个损坏对象只计入
 失败数，不阻断其它设备。远端刷新状态同时保存每个失败对象的设备标识与具体下载、解析、
-校验或导入原因，移动设置页直接展示失败明细；旧状态缺少该字段时按空列表兼容。覆盖已有
+校验或导入原因，桌面设置页可读取失败明细；旧状态缺少该字段时按空列表兼容。覆盖已有
 当前设备对象时先比较本地保存和远端当前 ETag；通用 S3
 继续使用 `If-Match` 条件写入，若对象被另一个写入者修改则停止覆盖并提示可能存在重复设备
 ID。阿里云 OSS 的 PutObject 不支持 `If-Match`，因此在 ETag 比较通过后执行普通覆盖写入；
@@ -600,69 +524,21 @@ ID。阿里云 OSS 的 PutObject 不支持 `If-Match`，因此在 ETag 比较通
 认证，响应正文使用 ChaCha20-Poly1305 加密并绑定请求 nonce。客户端只连接字面量私有 IP，
 拒绝域名、环回、链路本地、公网地址和无显式端口的端点，避免把远端快照变成任意网络探针。
 
-S3 仍是发现和离线回退通道。移动端后台每 5 分钟执行一次 S3 全量拉取，用于持续发现设备和
-更新离线设备；页面手动刷新不复用该全量入口。会话页已经明确选中单台设备，点击刷新或下拉
-刷新时先直接请求该设备的 LAN 完整快照，成功后立即结束；只有直连不可用时才按
-`<deviceId>/snapshot.json` 精确读取这一台设备的 S3 对象，不列举或下载其它设备。等待确认会话
-进入页面时仍可执行一次 best-effort LAN 刷新，使 OpenCode pending permission 不必等待后台 S3 周期。
-OpenCode 权限读取和“同意本次 / 否决”通过同一认证通道发回 Agent 所在 PC；PC 端再次查询
-并调用本机权限桥接，已处理、过期或离线请求返回明确错误，永久放行仍不对外暴露。当前高频
-刷新和操作提示在移动会话页前台生效，不承诺应用退到后台后的系统级推送。
-
-移动会话详情默认以半屏底部弹层打开；用户在内容、头部或横线把手区域上滑时自然展开到完整
-高度，点击横线把手也可展开/收起，不占用单独的展开按钮。弹层打开期间页面级下拉刷新停用。
-展开状态下，仅当本次手势开始时内容已经位于滚动顶部，向下滑过防误触阈值才收回半屏；从
-内容中部开始的滚动、短距离抖动、横向滑动和按钮区域手势均不得触发收缩。
-详情内刷新位于“最近一轮”标题行，严格使用带签名的 `POST /flowlet/v1/session/read` 单会话接口，只读取指定
-`(agent_type, session_id)` 的最新状态、指标与最后交互，并在移动端按主键覆盖该会话；不读取
-整台设备快照，也不回退 S3。对端通过 `session.read` capability 声明支持，直连不可用或版本
-过旧时保留现有缓存并展示明确错误。
+S3 仍是桌面设备间的发现和离线同步通道，桌面同步继续执行“拉取其它设备 + 上传当前设备”。
+LAN 服务保留完整快照、单会话读取及 OpenCode 单次权限回复的认证通道；
+权限回复仍由 Agent 所在 PC 再次查询并调用本机权限桥接，已处理、过期或离线请求返回明确错误，
+不暴露永久放行，也不承诺系统级后台推送。
 
 为便于排查“是否已正常开放”和“设备间能否直连”，桌面端在设置页「同步」Tab 展示「局域网直连」
 卡片：服务运行状态（监听地址、启动时间、启动失败原因）、对已知设备的轻量探测结果（可达延迟 / 不可达原因
-/ 未发布直连信息），以及最近入站请求记录。服务端通过 axum 的 `ConnectInfo` 读取 TCP 对端 IP
+/ 未发布直连信息），以及最近入站请求记录。服务端从 Node HTTP socket 读取 TCP 对端 IP
 记录到内存 ring buffer（容量约 50），旧版客户端没有 ping 端点也会显示为未知来源 IP，不依赖
-客户端上报身份。移动端设备列表为每台设备显示连接徽标：直连可达延迟、不可直连、仅云端同步。
+客户端上报身份。桌面端可据此诊断设备间的直连与 S3 同步状态。
 探测使用新增 `GET /flowlet/v1/ping` 端点，返回 device_id、协议版本、能力和服务端时间；旧版
 Flowlet 返回 404，前端将其归类为“对端版本过旧”，并继续使用 S3 快照作为回退。
 
-移动查看器与桌面端保持在同一仓库，使用独立的 React Router 和移动 Shell。
-桌面由 Electron + Node Host 承担；Android 的独立 Rust crate 仅注册 S3 配置、只读连接测试、共享设备目录、工作区账号资源摘要、日/小时汇总、会话摘要、
-设备 Agent 安装与接入摘要、远端刷新，以及经过认证的 LAN 快照读取和 OpenCode 单次权限回复命令。
-移动端复用 `DeviceUsageBundle`、S3 适配器、SQLite 导入与聚合逻辑，不启动本地代理，也不
-扫描本机 Agent 数据。移动设备页按设备懒加载同步的 Agent 摘要，展示安装面与版本，并区分
-已接入 Flowlet、部分接入、其它网关、配置异常、近期仅被观测到和暂未接入等状态。
-移动壳层统一持有当前设备筛选，概览页与设备页在标题右侧使用同一个轻量设备菜单，跨 Tab
-切换时保持选择；底部导航固定为“概览、设备、设置”，Tab 切换使用 replace 导航，不把
-每次切换压入系统返回历史。概览、设备和设置三个主页面统一使用整页下拉刷新，不在标题右侧
-重复放置刷新按钮；概览选择具体设备时使用指定设备刷新，概览“全部”和设备页使用全局刷新。
-设备页展开单个设备不再直接展示已安装 Agent，而是展示「会话」与「Agent」两个聚合入口卡片，
-各自汇总该设备的会话与 Agent 核心信息（会话数、运行/等待数、Token；已安装 Agent 数、已接入
-Flowlet 数）。点击任一卡片进入该设备的会话或 Agent 二级页：二级页是独立路由
-（`devices/:deviceId/sessions`、`devices/:deviceId/agents`），不挂在主壳下因此没有底部 Tab，
-顶部提供返回按钮回到设备页；会话列表与已安装 Agent 列表分别抽取为 `MobileSessionList` /
-`MobileAgentList` 共享组件，供二级页复用。二级页由 `MobileSubpageShell` 统一承载：单一页头
-（返回按钮 + 主标题 + 描述 + 刷新时间），与其他主页面一致，不再出现双层标题；主标题带上设备名
-（如「changen-home 会话」「changen-home Agent」，设备名未就绪时回退为「会话」「Agent」）。
-整页下拉刷新包住整个页面，指示器与概览页一致地出现在内容上方的安全区空隙里，不顶到系统状态栏。
-页面根 grid（`.page`）使用 `align-content: start`，内容不足一屏时行按自然高度贴顶、不会被拉伸
-出现空隙。
-移动会话页读取桌面设备按上述规则筛选后的会话摘要，支持按共享设备
-和运行状态筛选；最后交互随摘要存储并
-可通过类型化命令读取，但当前列表不直接展开正文，也不把远端摘要合并进手机本机的 Agent 会话
-事实表。桌面同步继续
-执行“拉取其它设备 + 上传当前设备”；移动后台刷新拉取
-`<prefix>/flowlet/v1/devices/*/snapshot.json` 并导入只读共享区，页面刷新则使用上述设备级
-LAN/S3 策略。手机始终不生成或上传空设备快照。移动前端通过 `VITE_FLOWLET_TARGET=mobile` 或 Tauri 的 Android/iOS 构建平台变量选择
-移动路由；Android 和 iOS 分别使用平台覆盖配置，但共享同一套移动页面与领域边界。
-
-Android 工程需在已安装 Android SDK/NDK 的开发机上先执行
-`npm run tauri:android:init`。之后使用 `npm run tauri:android:build` 生成 arm64 APK，
-或使用 `npm run tauri:android:build:aab` 生成 arm64 AAB。配置本机
-`src-tauri/gen/android/keystore.properties` 后，`npm run tauri:android:install`
-会构建并通过 ADB 覆盖安装正式签名的 arm64 release APK；该命令不会卸载签名不一致的旧包。
-桌面端使用 `npm run desktop:build` / `npm run desktop:dist`，Tauri 桌面构建入口已退役。
-Android 继续使用上述独立脚本；其 bundle 资源从根目录 `resources/` 读取。
+当前产品仅保留 Electron 桌面宿主与 Web/Docker Host；
+桌面端保留设备身份、S3/LAN 同步、共享快照兼容与账号工作区。
 
 请求日志采用 SQLite 索引 + `request-captures/` 明细文件的混合存储。`request_logs`
 保留列表筛选、会话聚合、路由、性能和 Header 等查询字段，新请求的请求/响应 Body
@@ -687,7 +563,7 @@ OpenCode 会话观测当前不建立独立 `sessions` 表。代理在请求进�
 主会话运行状态按整棵子会话树聚合：任一后代仍在运行时主会话保持运行中，任一后代等待用户确认时
 主会话展示等待确认（优先级高于运行中）；空闲或未知子会话不覆盖主会话自身状态。
 
-查询会话列表时，Node Host 会只读、尽力而为地建立本地原生会话目录：OpenCode 从用户本地
+查询会话列表时，Node 会只读、尽力而为地建立本地原生会话目录：OpenCode 从用户本地
 `opencode.db` 的 `session` 表读取全部会话的标题、项目目录、父会话和时间；Claude Code 从
 `~/.claude/projects` 下识别根会话 JSONL 与 `subagents` 子会话；ChatGPT（Codex）Desktop 与
 Codex CLI 共享 `$CODEX_HOME/sessions`，Flowlet 根据 `originator` 分别标记为 `codex-desktop`
@@ -717,7 +593,7 @@ Flowlet 请求指标、Agent 原生累计用量和子会话；OpenCode 待确认
 内联在事件流末尾的 Agent 阻塞点展示，此时不再重复显示“正在处理”指示；
 该 Tab 在首次切换时按需读取。桌面通过 `get_agent_session_last_interaction`
 只返回最后一个真实用户输入及其后的全部回复、思考与工具事件；
-`get_agent_session_native_summary` 只返回累计摘要。Host 内部以只读方式解析 OpenCode
+`get_agent_session_native_summary` 只返回累计摘要。Node 内部以只读方式解析 OpenCode
 `message` / `part`、Claude Code JSONL、Codex rollout JSONL 和 Pi 活动分支：一部分用于计算
 摘要与成本，另一部分仅在生成设备快照时提取最后一个用户回合；解析结果不写入当前设备的
 Agent 会话事实表，也不读取 Codex developer 指令。
@@ -725,7 +601,7 @@ Agent 会话事实表，也不读取 Codex developer 指令。
 输出流把相邻的思考、工具调用和工具结果合并为默认折叠的轻量过程行，工具参数与结果按常见字段
 结构化展示，未知格式回退为原始文本。最后一轮提取同时保留所属 Agent 轮次状态：尚未写入最终回复时
 显示“正在处理”，已结束但没有可展示回复时给出明确状态，不把未完成误呈现为内容读取丢失。
-OpenCode 的可操作状态不从 SQLite 推测：`opencode_control` 通过本机 `GET /permission` 读取进程内
+OpenCode 的可操作状态不从 SQLite 推测：`agent/opencode-control.ts` 通过本机 `GET /permission` 读取进程内
 待确认权限并按 `sessionID` 过滤，前端在 OpenCode 会话详情的“最近一轮” Tab 激活期间每 2 秒轮询；“同意本次”和“否决”
 分别调用 `POST /permission/{requestID}/reply` 的 `once` 与 `reject`。控制服务离线时返回结构化不可用状态，
 不影响会话概览；回复失败保留待确认卡片并向用户显示错误。
@@ -747,13 +623,13 @@ USD 等原始计价币种；返回未缓存输入、缓存命中、缓存写入�
 输出和总 Token；缓存命中率仅以明确返回缓存字段的输入 Token 为分母，缺少 Token 明细的请求单独计数，
 不把未知用量当作零值参与命中率。
 
-用量成本页和移动端概览把“经过 Flowlet”与“Agent 原生”Token 合并到同一日/小时统计，明细中拆分
+桌面用量成本页把“经过 Flowlet”与“Agent 原生”Token 合并到同一日/小时统计，明细中拆分
 来源。经过代理的 HTTP 请求写入 `usage_records`；未经过 Flowlet 的 Claude Code、Codex、OpenCode
 和 Pi 用量按消息或轮次写入 `agent_usage_events`。原生逐事件账本使用
 `(agent_type, session_id, event_id)` 幂等去重并按事件时间归集，只纳入未被 Flowlet 观测的根会话，
 避免父子会话和代理请求重复相加。缓存命中率仍保持 Flowlet 可测量口径，不把缺少对应分母的原生缓存
 输入混入。Agent 自动或手动同步完成后会失效设备用量查询；设备快照携带 `native_*` 聚合字段，使其他
-设备和移动端看到相同的来源拆分。费用、API 等价价值和套餐 credits 不换汇、不相加；缺少可靠价格
+桌面设备看到相同的来源拆分。费用、API 等价价值和套餐 credits 不换汇、不相加；缺少可靠价格
 映射时保留未计价状态。
 
 PC 运行概览顶部“今日消耗”与用量统计页的“日 / 全部设备”使用相同口径：本机代理 Token、本机未经过
@@ -784,7 +660,7 @@ PC 用量分析页的 `usage_summary` 进一步把能够确认具体模型的纯
 
 Codex 账号与用量另有独立的周期性后台同步：应用启动约 20 秒后首次执行，此后固定每 5 分钟一轮，前台与
 后台同周期（Codex 官方用量窗口本身是 5 小时 / 周级粒度，5 分钟足够新鲜，也避免高频调用官方用量接口与
-反复拉起 app-server 进程）。Node Host 在同步前先做廉价检查：既没有 `~/.codex/auth.json` 登录凭据、也没有托管
+反复拉起 app-server 进程）。Node 在同步前先做廉价检查：既没有 `~/.codex/auth.json` 登录凭据、也没有托管
 多账号目录时直接跳过，不创建任务、不发起网络请求；存在账号时复用 `query_codex_accounts` 刷新当前账号与
 所有托管账号的用量快照，并以 `job_type = codex-account-sync` 记入 `background_jobs` /
 `background_job_events`，单个账号刷新失败只记警告事件、不中断整轮同步。任务记录同时保存账号数量、
@@ -799,9 +675,9 @@ Agent 数据同步在应用启动约 3 秒后首次检查，窗口前台每 1 �
 尽快补查。自动检查只有发现来源指纹变化时才创建任务；会话页手动同步会强制重新整理并始终保留记录。
 前端周期、文件事件与恢复前台触发共用单个执行槽；扫描未完成时合并为一次后续检查，防止生成并行扫描
 和多条周期定时器。窗口隐藏后立即把周期检查延后至后台间隔；卸载后不再刷新查询或重建定时器。
-Node Host 的原生会话同步入口位于 `agent/sessions/sync.ts`，由前端周期和恢复前台等
-触发条件调用。已退役的 Rust `notify` 监听器不再参与当前桌面同步；文件来源与变化判断
-以 Node Host 的会话扫描实现为准。
+Node/Electron 使用受控文件事件监听现有 OpenCode 数据库、Claude Code 项目目录和 Codex sessions 目录，文件事件只作为
+“需要重新扫描”的提示，由前端静默 8 秒后触发同一增量同步，并限制文件事件触发间隔至少 30 秒；
+冷却期内的新变化延迟到冷却结束后检查，不直接丢弃。
 定时轮询始终保留为漏事件和新目录的兜底。扫描指纹时仅短暂持有 SQLite 锁，解析 Agent 原始文件期间
 不占用数据库，确保后台任务记录查询和其他页面查询不会被长任务阻塞。
 同步发现仍可访问数据源中的会话已经消失或归档时，不删除 Flowlet 已保存的摘要快照和
@@ -814,7 +690,7 @@ Claude usage ID 去重集合；后续仅解析追加内容，不把消息或工�
 解析器版本升级时自动从头整理。单轮最多读取 16 MiB，未读完时使用 partial 指纹让下一轮继续推进。
 同一时刻只允许一个 Agent 同步运行，进程内状态由 `JobRuntime` 管理。通用任务执行信息落入 `background_jobs`，阶段事件落入
 `background_job_events`，包含触发方式、进度、结果、警告和错误；应用启动时会把上次未结束的
-任务标记为 `interrupted`。任务调度属于 React 产品编排，Host command 负责只读扫描、SQLite 一致写入和
+任务标记为 `interrupted`。任务调度属于 React 产品编排，Node command 负责只读扫描、SQLite 一致写入和
 并发互斥；同步失败不会影响代理请求链路，配置变更也不需要重启代理。
 
 自动 Agent 同步单轮最多整理 12 个变化会话，手动同步最多 20 个，优先处理最近活动会话；未处理部分不更新
@@ -839,7 +715,8 @@ Claude Code 与 OpenCode 共用会话聚合、客户端筛选、日志详情和�
 设置页提供显式的本地数据修复流程，支持今天、最近 7 天和全部时间，由前端顺序编排四个细粒度
 command：历史 Claude Code / OpenCode 会话归因回填、Token 用量修复、未知用量记录补齐、费用重算。
 Token 用量修复先重解析已捕获响应；流式捕获缺少终止标记且只有零输出的起始 usage 时不予采信，
-再按同一 Agent 会话、规范模型与请求时间窗匹配唯一的原生消息级 usage，多个候选一律跳过。
+当前 Node 自动维护尚未确认有原生 transcript 唯一匹配回填路径；不得按旧宿主描述声称已实现。
+如人工审计或后续实现，只允许同一 Agent 会话、规范模型与时间窗唯一匹配，多个候选一律跳过。
 Anthropic `/messages/count_tokens` 只计算上下文长度，不执行模型推理；请求日志继续保留，
 捕获响应与 Agent 原生会话回填会排除该路径；未知用量阶段不会为它建立占位，并会移除
 历史遗留的占位或误回填用量。
@@ -899,7 +776,7 @@ Anthropic `/messages/count_tokens` 只计算上下文长度，不执行模型推
 
 规划新增的 `cost_sources`、`usage_events`、`agent_tasks`、`agent_sessions` 和 `cost_allocations` 必须通过 SQLite migration 增量创建。网关请求幂等映射为 `usage_event`；无网关请求的 Agent turn、会话汇总、官方记录和手动用量也可以成为事件，因此 `request_id` 可空。
 
-成本公式、金额精度、事务、账期重算和分配版本由 Node Host 保证；React 负责来源配置、业务流程编排、状态反馈和解释展示。Adapter 同步失败不能影响代理或其他 Adapter，未经用户授权不读取第三方本地数据，默认不保存 Prompt、Response、对话正文或凭据。
+成本公式、金额精度、事务、账期重算和分配版本由 Node/TS 核心 保证；React 负责来源配置、业务流程编排、状态反馈和解释展示。Adapter 同步失败不能影响代理或其他 Adapter，未经用户授权不读取第三方本地数据，默认不保存 Prompt、Response、对话正文或凭据。
 
 当前已落地的第一步是只读数据源探针：`cost_ledger_source_probe` 复用现有会话元数据与时间线解析器，并通过统一 Observation / Evidence / ProbeReport DTO 报告 Flowlet 网关、Codex、Claude Code 和 OpenCode 的可用粒度、字段缺口、去重键、增量游标、格式指纹及可信度。探针不写 SQLite、不建立账本事实表，也不返回会话正文、凭据或原始文件路径；它用于在 migration 与成本引擎设计前验证真实数据边界。
 
@@ -941,11 +818,10 @@ Anthropic `/messages/count_tokens` 只计算上下文长度，不执行模型推
 “万 / 亿 / 万亿”，英文采用 “K / M / B / T”，默认最多保留 1 位小数；紧凑组件同时通过
 `title` 保留本地化后的精确整数。业务页面不得再分别维护 Token 或请求数的 K/M、万/亿换算。
 
-应用窗口使用 Electron `frame: false` 无边框模式，窗口控制通过 preload 平台桥调用，
-标题栏和抽屉拖动区使用 `-webkit-app-region`。关闭主窗口隐藏到托盘，只有“退出 Flowlet”
-才停止代理并退出。`packages/flowlet-desktop/src/window-state.ts` 在数据目录保存尺寸、位置和
-最大化状态，不保存可见性；恢复时按显示器 workArea 校正，客户区最小为 1200×720。
-
+应用窗口使用 Electron 无系统边框模式（`frame:false`），标题栏和窗口控制通过受控 preload
+bridge 调用 main；关闭隐藏到托盘，只有“退出 Flowlet”才停代理退出。窗口状态位于数据目录的
+`window-state.json`，由 `packages/flowlet-desktop/src/window-state.ts` 读取并校正到工作区。
+保留 1200×720 客户区验收与弹层/Toast 层级要求，DPI 与多显示器效果须分别真机验证。
 
 全部界面文案使用中文。
 
@@ -954,7 +830,6 @@ Anthropic `/messages/count_tokens` 只计算上下文长度，不执行模型推
 第一阶段明确不做：
 
 - Anthropic / Gemini / OpenAI 之间协议转换。
-- Docker / Web Console。
 - 云端账号系统。
 - 团队计费系统。
 - 通用的 MCP / Prompt / Skills 管理，以及脱离 Agent 数据源的跨 Agent 会话编辑。

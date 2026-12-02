@@ -8,7 +8,7 @@ import net from "node:net";
 import zlib from "node:zlib";
 import { after, before, test } from "node:test";
 import type { AddressInfo } from "node:net";
-import { createProxyController, type ProxyController } from "../index.ts";
+import { createProxyController, type ProxyController, type ProxyControllerOptions } from "../index.ts";
 import type { ModelCatalog } from "../../catalog/index.ts";
 import type { SqliteStorage } from "../../storage/index.ts";
 import type { JsonRow, ProxyBindConfig } from "../../types.ts";
@@ -37,6 +37,7 @@ const CATALOG_RAW: JsonRow = {
       modelsCnProviderId: "deepseek",
       aliases: [],
     },
+    { id: "gpt-image-2.6-flare", ownerChannelId: "openai-api", modelsCnProviderId: "openai", aliases: [], kind: "image" },
     { id: "LongCat-2.5", ownerChannelId: "longcat", modelsCnProviderId: "longcat", aliases: [] },
     { id: "qwen3.8-max", ownerChannelId: "qwen", modelsCnProviderId: "qwen-cn", aliases: [] },
   ],
@@ -250,6 +251,8 @@ async function startProxy(options: {
   rules?: JsonRow[];
   channelOverrides?: JsonRow;
   token?: string;
+  authenticatePersonalToken?: ProxyControllerOptions["authenticatePersonalToken"];
+  recordRequestOwner?: ProxyControllerOptions["recordRequestOwner"];
 }): Promise<ProxyFixture> {
   const token = options.token ?? "client-token";
   const snapshot: JsonRow = {
@@ -268,6 +271,8 @@ async function startProxy(options: {
     default_client_token: token,
   };
   const controller = createProxyController({
+    authenticatePersonalToken: options.authenticatePersonalToken,
+    recordRequestOwner: options.recordRequestOwner,
     storage: storage as unknown as SqliteStorage,
     catalog: fakeCatalog(),
     runtimeConfig: runtime,
@@ -2094,4 +2099,225 @@ test("P0-15g: 标成 deflate 的原始 deflate（无 zlib 头）流也能解析 
   assert.equal(usage.input_tokens, 2);
   assert.equal(usage.output_tokens, 3);
   assert.equal(usage.total_tokens, 5);
+});
+
+
+test("personal model credentials attribute requests, revoke immediately, and retain shared-key compatibility", async () => {
+  let enabled = true;
+  const owners: Array<{requestId:string;userId:string;credentialId:string}> = [];
+  const upstream = await startMockUpstream((_req,res) => jsonResponse(res,200,{id:"chat-ok",choices:[{message:{role:"assistant",content:"ok"}}],usage:{prompt_tokens:1,completion_tokens:1,total_tokens:2}}));
+  const proxy = await startProxy({upstreamPort:upstream.port,
+    authenticatePersonalToken: token => enabled && token === "personal-model-key" ? {userId:"user-one",credentialId:"credential-one"} : null,
+    recordRequestOwner:(requestId,userId,credentialId)=>owners.push({requestId,userId,credentialId}),
+  });
+  try {
+    const response = await request(proxy.port,{method:"POST",path:"/v1/chat/completions",token:"personal-model-key",headers:{"content-type":"application/json"},body:baseChatBody()});
+    assert.equal(response.status,200);
+    await waitFor(()=>proxy.storage.logs.length>0);
+    assert.equal(owners.length,1);
+    assert.equal(owners[0].requestId,proxy.storage.logs[0].request_id);
+    assert.equal(owners[0].userId,"user-one");
+    assert.equal(upstream.requests[0].headers.authorization,"Bearer upstream-key");
+    assert.ok(!JSON.stringify(proxy.storage.logs).includes("personal-model-key"));
+    enabled=false;
+    assert.equal((await request(proxy.port,{path:"/v1/models",token:"personal-model-key"})).status,401);
+    assert.equal((await request(proxy.port,{path:"/v1/models"})).status,200);
+    assert.equal(owners.length,1);
+  } finally { await proxy.controller.stop();await upstream.close(); }
+});
+
+test("System One 决策协议：非 POST 返回 405 systemone_unsupported_method", async () => {
+  const upstream = await startMockUpstream((_req, res) => jsonResponse(res, 200, {}));
+  const proxy = await startProxy({ upstreamPort: upstream.port });
+  cleanups.push(async () => {
+    await proxy.controller.stop();
+    await upstream.close();
+  });
+
+  for (const path of ["/v1/systemone", "/systemone"]) {
+    const response = await request(proxy.port, { method: "GET", path });
+    assert.equal(response.status, 405);
+    assert.equal(
+      (JSON.parse(response.body.toString("utf8")) as JsonRow).error.code,
+      "systemone_unsupported_method",
+    );
+  }
+  assert.equal(upstream.requests.length, 0);
+});
+
+test("System One 决策协议：透传 /v1/systemone，改写 model 并记录 input tokens", async () => {
+  const upstream = await startMockUpstream((_req, res) =>
+    jsonResponse(res, 200, {
+      model: "decision-model-preview",
+      request_id: "req-1",
+      answers: {
+        department: { type: "choice", choice: "billing", confidence: 0.88, probabilities: { billing: 0.94, technical: 0.06 } },
+        escalate: { type: "noul", noul: 0.99 },
+        severity: { type: "score", score: 2.25, confidence: 0.91, legend: { "0": "low", "1": "high" }, probabilities: { "0": 0.1, "1": 0.9 } },
+      },
+      usage: { input_tokens: 125 },
+      latency_ms: 52.9,
+    }),
+  );
+  const proxy = await startProxy({
+    upstreamPort: upstream.port,
+    routes: [
+      routeRow({
+        virtual_model_id: "decision-model-preview",
+        upstream_model: "decision-model-preview",
+        client_protocol: "systemone",
+      }),
+    ],
+  });
+  cleanups.push(async () => {
+    await proxy.controller.stop();
+    await upstream.close();
+  });
+
+  const body = JSON.stringify({
+    model: "decision-model-preview",
+    state: { ticket_id: "T-1001", content: "支付后 24 小时未到账" },
+    questions: {
+      department: { type: "choice", instructions: "由哪个团队处理？", criteria: { billing: "账单", technical: "技术" } },
+      escalate: { type: "noul", instructions: "是否需要升级？" },
+      severity: { type: "score", instructions: "严重程度？", criteria: ["轻微", "严重"] },
+    },
+  });
+  const response = await request(proxy.port, {
+    method: "POST",
+    path: "/v1/systemone",
+    headers: { "content-type": "application/json" },
+    body,
+  });
+  assert.equal(response.status, 200);
+  assert.equal((JSON.parse(response.body.toString("utf8")) as JsonRow).answers.escalate.noul, 0.99);
+  assert.equal(upstream.requests.length, 1);
+  assert.equal(upstream.requests[0].url, "/v1/systemone");
+  assert.equal(upstream.requests[0].headers.authorization, "Bearer upstream-key");
+  assert.deepEqual(
+    JSON.parse(upstream.requests[0].body.toString("utf8")),
+    JSON.parse(body),
+  );
+
+  await waitFor(() => proxy.storage.usage.length > 0);
+  const usage = proxy.storage.usage[0];
+  assert.equal(usage.client_protocol, "systemone");
+  assert.equal(usage.upstream_protocol, "systemone");
+  assert.equal(usage.input_tokens, 125);
+  assert.equal(usage.output_tokens, null);
+  const log = proxy.storage.logs.find((row) => row.request_type === "decision");
+  assert.ok(log, "request_type 应记录为 decision");
+  assert.equal(log.client_protocol, "systemone");
+
+  // 决策模型不进入对话模型池：/v1/models 为空，详情 404。
+  const models = await request(proxy.port, { path: "/v1/models" });
+  assert.deepEqual((JSON.parse(models.body.toString("utf8")) as JsonRow).data, []);
+  const detail = await request(proxy.port, { path: "/v1/models/decision-model-preview" });
+  assert.equal(detail.status, 404);
+});
+
+test("System One 决策协议：仅有对话协议候选时返回 model_protocol_unsupported", async () => {
+  const upstream = await startMockUpstream((_req, res) => jsonResponse(res, 200, {}));
+  const proxy = await startProxy({
+    upstreamPort: upstream.port,
+    // 旧逻辑可能给决策模型生成过对话路由；systemone 请求必须被按协议拒绝。
+    routes: [
+      routeRow({
+        virtual_model_id: "decision-model-preview",
+        upstream_model: "decision-model-preview",
+        client_protocol: "openai",
+      }),
+    ],
+  });
+  cleanups.push(async () => {
+    await proxy.controller.stop();
+    await upstream.close();
+  });
+
+  const response = await request(proxy.port, {
+    method: "POST",
+    path: "/v1/systemone",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "decision-model-preview", state: "x", questions: {} }),
+  });
+  assert.equal(response.status, 404);
+  assert.equal(
+    (JSON.parse(response.body.toString("utf8")) as JsonRow).error.code,
+    "model_protocol_unsupported",
+  );
+  assert.equal(upstream.requests.length, 0);
+});
+
+test("Images API routes generation and edits and preserves uploaded bytes", async (t) => {
+  const model = "gpt-image-2.6-flare";
+  const upstreamModel = `openai/${model}`;
+  const imageResult = { data: [{ b64_json: "aW1hZ2U=" }] };
+  const upstream = await startMockUpstream((_req, res) => jsonResponse(res, 200, imageResult));
+  t.after(() => upstream.close());
+  const { controller, port, storage } = await startProxy({
+    upstreamPort: upstream.port,
+    channelOverrides: { supported_protocols: ["openai", "images"] },
+    routes: [routeRow({ virtual_model_id: model, upstream_model: upstreamModel, client_protocol: "images" })],
+  });
+  t.after(() => controller.stop());
+
+  const list = await request(port, { path: "/v1/models" });
+  assert.deepEqual(JSON.parse(list.body.toString()).data.map((entry: JsonRow) => entry.id), [model]);
+  const detail = await request(port, { path: `/v1/models/${model}` });
+  assert.equal(JSON.parse(detail.body.toString()).id, model);
+  const anthropicList = await request(port, { path: "/anthropic/v1/models" });
+  assert.deepEqual(JSON.parse(anthropicList.body.toString()).data, []);
+
+  const generation = { model, prompt: "A blue house", complexity: "medium", quality: "high" };
+  const json = { "content-type": "application/json" };
+  const chat = await request(port, {
+    method: "POST", path: "/v1/chat/completions", body: JSON.stringify({ model, messages: [] }), headers: json,
+  });
+  assert.equal(chat.status, 404);
+  const generated = await request(port, {
+    method: "POST", path: "/v1/images/generations", body: JSON.stringify(generation), headers: json,
+  });
+  assert.equal(generated.status, 200);
+  assert.deepEqual(JSON.parse(generated.body.toString()), imageResult);
+  assert.equal(upstream.requests[0].url, "/v1/images/generations");
+  assert.equal(upstream.requests[0].headers.authorization, "Bearer upstream-key");
+  assert.deepEqual(JSON.parse(upstream.requests[0].body.toString()), { ...generation, model: upstreamModel });
+  assert.equal(storage.logs.at(-1)?.client_protocol, "images");
+  assert.equal(storage.logs.at(-1)?.request_type, "image");
+
+  const image = Uint8Array.of(0, 13, 10, 255, 128);
+  const mask = Uint8Array.of(255, 0, 1);
+  const form = new FormData();
+  form.set("model", model);
+  form.set("prompt", "Paint it red");
+  form.append("image[]", new Blob([image], { type: "image/png" }), "original.png");
+  form.append("image[]", new Blob([image], { type: "image/png" }), "reference.png");
+  form.set("mask", new Blob([mask], { type: "image/png" }), "mask.png");
+  const encoded = new Response(form);
+  const edited = await request(port, {
+    method: "POST",
+    path: "/openai/v1/images/edits?test=1",
+    headers: { "content-type": encoded.headers.get("content-type")! },
+    body: Buffer.from(await encoded.arrayBuffer()),
+  });
+  assert.equal(edited.status, 200);
+  assert.deepEqual(JSON.parse(edited.body.toString()), imageResult);
+  const forwarded = upstream.requests[1];
+  assert.equal(forwarded.url, "/v1/images/edits?test=1");
+  const forwardedForm = await new Response(new Uint8Array(forwarded.body), {
+    headers: { "content-type": forwarded.headers["content-type"]! },
+  }).formData();
+  assert.equal(forwardedForm.get("model"), upstreamModel);
+  assert.equal(forwardedForm.get("prompt"), "Paint it red");
+  const images = forwardedForm.getAll("image[]") as File[];
+  assert.deepEqual(images.map((file) => file.name), ["original.png", "reference.png"]);
+  assert.deepEqual(new Uint8Array(await images[0].arrayBuffer()), image);
+  assert.deepEqual(new Uint8Array(await (forwardedForm.get("mask") as File).arrayBuffer()), mask);
+
+  const invalid = await request(port, {
+    method: "POST", path: "/v1/images/edits", body: "invalid", headers: { "content-type": "multipart/form-data" },
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal((await request(port, { path: "/v1/images/generations" })).status, 405);
+  assert.equal(upstream.requests.length, 2);
 });

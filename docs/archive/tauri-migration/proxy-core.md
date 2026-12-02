@@ -1,12 +1,10 @@
 # Flowlet 代理核心迁移勘察：行为契约、Node 等价实现设计与 Spike 定义
 
-> 历史档案：本文记录迁移前的设计与验收，不是当前开发、部署或依赖指南。
-> 旧 Rust 桌面、服务端与 CLI 源码已移除；当前架构见 [架构说明](../../architecture.md)，
-> Android 保留范围见 [Android Rust 边界](../../android-rust-boundary.md)。
-
-
-> 历史迁移记录：2026-11-15 起旧 Rust 桌面、headless 与凭据 CLI 源码已移除。
-> 本文中的旧路径/构建命令仅描述当时基线，当前 Android 边界见 [Android Rust 裁剪](../../android-rust-boundary.md)。
+> **已归档（2026-11-17）— 历史资料，不作为当前开发、构建、发布或配置指引。**
+> 当前仅维护 Electron + Node/TS 与 Web/Docker；Rust/Tauri 及其回滚、移动与旧对拍链路已移除。
+> 下文保留当时的正文、命令、路径与测量结论供追溯，不表示这些代码或操作仍可用。
+> 当前入口：[架构](../architecture.md)、[Electron 桌面](../desktop-electron.md)、
+> [Docker](../docker.md)、[发布构建](../release-builds.md)。
 
 > **性质**：只读勘察结论 + 重写技术设计，是 `task-5` 的唯一产物。
 > **基线**：`main` @ `26fed4c`（2026-11-09，`feat: support LongCat-2.5`）。

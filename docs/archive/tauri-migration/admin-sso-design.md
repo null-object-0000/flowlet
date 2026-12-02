@@ -1,14 +1,24 @@
 # 管理端 OAuth / OIDC 单点登录设计
 
-> 历史档案：本文保留旧宿主设计和取证，不作为当前实施或构建指南。
-> 当前实现以 [Node/Electron 架构](../../architecture.md) 与 [Android 边界](../../android-rust-boundary.md) 为准。
-
+> **已归档（2026-11-17）— 历史资料，不作为当前开发、构建、发布或配置指引。**
+> 当前仅维护 Electron + Node/TS 与 Web/Docker；Rust/Tauri 及其回滚、移动与旧对拍链路已移除。
+> 下文保留当时的正文、命令、路径与测量结论供追溯，不表示这些代码或操作仍可用。
+> 当前入口：[架构](architecture.md)、[Electron 桌面](desktop-electron.md)、
+> [Docker](docker.md)、[发布构建](release-builds.md)。
 
 状态：**v0.6：准入 / 管理员 / 登录方式开关改为管理台自助配置（2026-11-13）**；v0.5 已实现并完成真实 GitLab 登录验证（2026-11-09）；首个 IdP = GitLab
 日期：2026-11-09（v0.2 纳入了规范、各 IdP 与 Rust crate 的实机核验；v0.3 收窄首个 IdP 落地细节）
 范围：headless / Docker Web Host 的浏览器管理台（`FLOWLET_WEB_ADDR` 暴露的 Web UI 与
 `/api/*` 管理接口）
 不在范围：桌面端（Tauri）、模型调用入口鉴权、渠道账号自身的上游 OAuth 登录
+
+> Node Host 当前实现补充（2026-11-17）：用户、身份、浏览器会话和个人凭据已统一进入 SQLite
+> `security_*` 表；旧 JSON 文件一次性迁移。授权以 `web/permissions.ts` 的显式命令声明为准，
+> 不再依据命令名称推断。个人模型密钥可关联用户与请求，静态共享密钥保持兼容。
+> 个人访问、会话撤销和操作审计的当前契约见 [Docker 用户体系说明](docker.md#用户会话个人凭据与审计sqlite)。
+> 登录提供器仅负责认证连接；登录准入已迁移到实例级策略，用户角色与停用在统一用户管理中维护。
+> 旧提供器访问规则只迁移一次，后续提供器保存不会改写它们。
+> 下文保留原始 SSO 协议设计与历史阶段背景。
 
 ---
 

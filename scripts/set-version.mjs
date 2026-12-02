@@ -29,36 +29,15 @@ update("package.json", (content) =>
 );
 
 update("packages/flowlet-desktop/package.json", (content) =>
-  replaceRequired(content, /("version"\s*:\s*")[^"]+(")/, `$1${nextVersion}$2`, "flowlet-desktop/package.json"),
+  replaceRequired(content, /("version"\s*:\s*")[^"]+(")/, `$1${nextVersion}$2`, "desktop package.json"),
 );
 
 update("package-lock.json", (content) => {
   const lock = JSON.parse(content);
-  if (!lock.packages?.[""] || !lock.packages["packages/flowlet-desktop"]) {
-    throw new Error("无法更新 package-lock.json 的根包与桌面包版本");
-  }
   lock.version = nextVersion;
   lock.packages[""].version = nextVersion;
   lock.packages["packages/flowlet-desktop"].version = nextVersion;
   return `${JSON.stringify(lock, null, 2)}\n`;
 });
 
-update("src-tauri/Cargo.toml", (content) =>
-  replaceRequired(
-    content,
-    /(\[package\][\s\S]*?\bversion\s*=\s*")[^"]+(")/,
-    `$1${nextVersion}$2`,
-    "src-tauri/Cargo.toml",
-  ),
-);
-
-update("src-tauri/Cargo.lock", (content) =>
-  replaceRequired(
-    content,
-    /(\[\[package\]\]\s*\r?\nname\s*=\s*"flowlet"\s*\r?\nversion\s*=\s*")[^"]+(")/,
-    `$1${nextVersion}$2`,
-    "src-tauri/Cargo.lock",
-  ),
-);
-
-console.log(`Flowlet 版本已同步为 ${nextVersion}`);
+console.log(`Flowlet / Electron 版本已同步为 ${nextVersion}`);

@@ -11,8 +11,10 @@
 // 因此用 esbuild 插件把它们重写到 `FLOWLET_RUNTIME_ROOT_URL` 下的虚拟目录树
 // （packages/flowlet-core/src/...），运行期只要求 runtime/ 存在对应资源文件。
 import { createRequire } from "node:module";
+import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -61,19 +63,23 @@ function copyIfExists(source, target) {
 function copyRuntimeResources() {
   mkdirSync(RUNTIME_DIR, { recursive: true });
   const copied = [];
+  const bridge = join(REPO_ROOT, "packages/flowlet-agent-bridge");
+  cpSync(join(bridge, "bin"), join(RUNTIME_DIR, "packages/flowlet-agent-bridge/bin"), { recursive: true });
+  for (const name of ["NOTICE", "LICENSE.a2a-go"]) copyIfExists(join(bridge, name), join(RUNTIME_DIR, "packages/flowlet-agent-bridge", name));
   for (const name of ["config.json", "model-catalog.json", "package.json"]) {
     if (copyIfExists(join(REPO_ROOT, name), join(RUNTIME_DIR, name))) copied.push(name);
   }
-  // 共享模型目录由 npm run fetch:catalogs 生成。
+  // 模型目录保留 resources/catalogs 布局，匹配 Node Host 的内置目录候选。
   for (const name of ["models-cn.json", "models-dev.json"]) {
     const source = join(REPO_ROOT, "resources", "catalogs", name);
-    if (!existsSync(source)) throw new Error(`缺少共享模型目录 ${source}，请先运行 npm run fetch:catalogs`);
-    if (copyIfExists(source, join(RUNTIME_DIR, name))) copied.push(name);
+    if (copyIfExists(source, join(RUNTIME_DIR, "resources", "catalogs", name))) copied.push(name);
+    else throw new Error(`缺少内置模型目录：${source}（先执行 npm run fetch:catalogs）`);
   }
   // 图标：托盘 + 打包用。
   const iconDir = join(RUNTIME_DIR, "icons");
   for (const name of ["tray.png", "icon.png", "icon.ico", "icon.icns"]) {
-    copyIfExists(join(REPO_ROOT, "resources", "icons", name), join(iconDir, name));
+    const source = join(REPO_ROOT, "resources", "icons", name);
+    if (!copyIfExists(source, join(iconDir, name))) throw new Error(`缺少桌面图标：${source}`);
   }
   // 自定义抓取描述符（如果仓库根存在）。
   const customScrape = join(REPO_ROOT, "custom-scrape");
@@ -81,13 +87,6 @@ function copyRuntimeResources() {
     mkdirSync(join(RUNTIME_DIR, "custom-scrape"), { recursive: true });
     for (const name of readdirSafe(customScrape)) copyIfExists(join(customScrape, name), join(RUNTIME_DIR, "custom-scrape", name));
   }
-  // electron-builder 的 buildResources 目录。
-  const buildIcons = join(DESKTOP_DIR, "build");
-  mkdirSync(join(buildIcons, "icons"), { recursive: true });
-  copyIfExists(join(REPO_ROOT, "resources", "icons", "icon.png"), join(buildIcons, "icon.png"));
-  copyIfExists(join(REPO_ROOT, "resources", "icons", "icon.ico"), join(buildIcons, "icon.ico"));
-  copyIfExists(join(REPO_ROOT, "resources", "icons", "macos-icon.icns"), join(buildIcons, "icon.icns"));
-  copyIfExists(join(REPO_ROOT, "resources", "icons", "icon.png"), join(buildIcons, "icons", "512x512.png"));
   console.log(`[build-desktop-host] runtime 资源：${copied.join(", ")}`);
 }
 
@@ -195,6 +194,8 @@ async function buildWorker() {
 }
 
 async function main() {
+  const bridgeBuild = spawnSync(process.execPath, [join(SCRIPT_DIR, "build-agent-bridge.mjs")], { stdio: "inherit" });
+  if (bridgeBuild.status !== 0) throw new Error("ACP runtime build failed; Go 1.26+ is required");
   rmSync(OUT_DIR, { recursive: true, force: true });
   mkdirSync(OUT_DIR, { recursive: true });
   copyRuntimeResources();

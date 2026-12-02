@@ -25,13 +25,15 @@
 
 | 客户端入口 | 当前状态 | 说明 |
 |------------|----------|------|
-| `GET /v1/models` | ✅ | 返回当前 OpenAI 协议下可用的开放模型；空配置返回合法空列表 |
+| `GET /v1/models` | ✅ | 返回当前 OpenAI Chat 和 Images API 可用的开放模型；空配置返回合法空列表 |
 | `GET /v1/models/{model}` | ✅ | 返回已开放模型的上下文、最大输入/输出与价格；底层详情同步数据优先，缺失字段回退本地 models-cn；没有明确来源的最大输入返回 `null`，不从上下文与最大输出推导 |
 | `POST /v1/chat/completions` | ✅ | OpenAI Chat Completions 透明转发 |
 | `GET /anthropic/v1/models` | ✅ | 返回当前 Anthropic 协议下可用的开放模型 |
 | `POST /anthropic/v1/messages` | ✅ | Anthropic Messages 透明转发 |
 | `POST /v1/responses` | ✅ | OpenAI Responses API 无状态透传，作为第三协议独立路由（仅声明 `"responses"` 的渠道参与候选）；兼容裸根入口 `POST /responses`；SSE 与 JSON 用量均解析落库 |
 | `GET`/`DELETE /v1/responses/{id}`、`input_items` | — | 存储响应管理接口不支持，返回 405 明确错误 |
+| `POST /v1/systemone` | ✅ | TypeSafe System One，仅面向结构化决策模型的无状态 POST 透传；兼容 `/systemone` |
+| `POST /v1/images/generations`、`POST /v1/images/edits` | ✅ | GPT-Image-2.6 Sunburst 与 Flare，独立 `images` 路由；支持 JSON 生图与 JSON/multipart 改图 |
 | OpenAI ↔ Anthropic 转换 | — | Flowlet 明确不做跨协议转换 |
 | Responses ↔ Chat Completions 转换 | — | Flowlet 明确不做跨协议转换 |
 | Gemini-compatible | — | 尚未提供正式入口 |
@@ -60,6 +62,7 @@ Responses 是独立协议（`responses`），不是 OpenAI 通配路由的副产
 | Z.AI | ✅（路径无 `/v1`：`/api/paas/v4/chat/completions`） | ✅ | — | ✅（端点 `/api/paas/v4/models`） | — | — 官方暂无公开余额接口，先只支持 API 模式 | — 官方文档未确认 | —（不生成 responses 路由） |
 | OpenRouter | ✅ | ✅（Anthropic Skin） | — | ✅ | — | ✅ API Key 用量与 Credits | ✅ 官方 `/api/v1/responses`（无状态） | ✅ |
 | ChatGPT API | ✅ | — | — | ✅ | — | — | ✅ | ✅（仅无状态透传） |
+| 腾讯混元 | ✅ | ✅ | — | ✅ | — | — | ✅ | ✅（仅无状态透传） |
 | VibeToken | ✅ | — | — | ✅ | — | ✅ API 余额 | ✅ | ✅（仅无状态透传） |
 | 自定义渠道 | 取决于已填写的 OpenAI Base URL | 取决于已填写的 Anthropic Base URL | — | ✅ 使用标准 OpenAI `/models` | — | — | 取决于上游，当前无自动检测 | ✅（填写 OpenAI Base URL 即生成路由，上游是否支持由用户保证） |
 
@@ -110,7 +113,7 @@ Responses 是独立协议（`responses`），不是 OpenAI 通配路由的副产
 
 完整模型白名单及别名以 [model-catalog.json](../model-catalog.json) 为准。目录定义模型身份，不代表每个账号或端点都可调用目录中的模型。实际可用范围取决于账号返回的模型、用户勾选开放的资源和客户端所用协议。
 
-Flowlet 不再提供聚合对外模型名；同一规范模型的多账号、多上游变体可组成候选池。
+Flowlet 不再提供聚合对外模型名；同一规范模型的多账号、多上游变体可组成候选池。结构化决策模型 `decision-model-preview` 仅走 `systemone`，不进入 Chat、Responses 或 Anthropic 模型池，也不能作为 Agent 默认模型。
 
 ### 4.1 模型身份与承载渠道
 
@@ -130,8 +133,8 @@ Channel + Account + Protocol
 
 目录查找同样按规范模型 ID 双侧归一：`models-cn.json` 按厂商自己的模型名收录（DeepSeek
 V4.1 Flash 收录为官方 API 名 `deepseek-flash`，而白名单规范 ID 是 `deepseek-v4.1-flash`），
-因此规格、能力与基准价格解析（前端 `findModelInCatalog`、Node Host `proxy/catalog.ts::findModelsCnModel`、
-费用匹配 `estimate_cost_at`）都必须先归一再匹配，否则会出现「模型在目录中但界面显示暂无
+因此规格、能力与基准价格解析（前端 `findModelInCatalog`、Node `catalog/index.ts` 目录查找、
+费用匹配 `storage/prices.ts`）都必须先归一再匹配，否则会出现「模型在目录中但界面显示暂无
 可用模型规格」或价格估算缺失。
 
 Responses 能力同样必须按“渠道端点 + 模型”共同判断，不能因为账号属于 Qwen 渠道，就把
@@ -157,7 +160,7 @@ Flowlet 不做模型级拦截。
 ### 5.1 一等接入矩阵
 
 桌面本机模式提供下列一等接入。Agent 的注册与能力声明见 [plugin-registry.json](../plugin-registry.json)。
-Web Host 和桌面客户端模式不提供本机 Agent 配置写入；外部 [A2A](a2a-gateway.md) Agent 属于独立的网关接入。
+Web Host 和桌面客户端模式不提供本机 Agent 配置写入；外部 [A2A](a2a-gateway.md) / [ACP](acp-bridge.md) Agent 属于独立的网关接入。
 
 | Agent | 安装探测 | 一键写入/恢复 | 接入协议 | 请求归属 | 原生会话与时间线 | 其他能力 |
 |-------|----------|---------------|----------|----------|------------------|----------|
@@ -180,7 +183,7 @@ Codex 账号的新增/重新授权通过独立 Codex CLI 的 `codex app-server` 
 - 恢复时保留用户后来新增的非 Flowlet 字段。
 
 默认模型必须从当前 Agent 协议下已开放的**规范模型 ID** 中选择：Claude Code 可分别选择
-主模型与快速模型（快速模型缺省等于主模型），其余 Agent 选择一个主模型。未选择时由 Node Host
+主模型与快速模型（快速模型缺省等于主模型），其余 Agent 选择一个主模型。未选择时由 Node
 按模型 id 字典序取第一个可用模型；没有可用模型时禁用一键接入并提示先在模型服务页开放模型。
 Flowlet 不再提供聚合模型或虚拟模型别名，也不会把这类名字写入客户端配置。
 
@@ -281,10 +284,9 @@ Cline、Continue、Open WebUI、Gemini CLI 等目前没有完整的一等安装�
 - 渠道模板与能力：`config.json`
 - 模型身份与别名：[model-catalog.json](../model-catalog.json)
 - 渠道与 Agent 注册：[plugin-registry.json](../plugin-registry.json)
-- Node Host 模型白名单与路由生成：`packages/flowlet-core/src/config/index.ts`
-- 代理入口与模型转发：`packages/flowlet-core/src/proxy/index.ts`
+- Node 模型白名单与路由生成：`packages/flowlet-core/src/catalog/index.ts`、`config/index.ts`
+- 代理入口与透明转发：`packages/flowlet-core/src/proxy/forward.ts`
 - Agent 一等入口：`src/features/agent-access/OverviewAgentAccessCard.tsx`
 - Agent 环境探测：`packages/flowlet-core/src/agent/environment.ts`
 - Agent 全局配置：`packages/flowlet-core/src/agent/adapters/index.ts`
-- 原生会话目录与时间线：`packages/flowlet-core/src/agent/sessions/native.ts`、
-  `packages/flowlet-core/src/agent/sessions/timeline.ts`
+- 原生会话目录与时间线：`packages/flowlet-core/src/agent/sessions/`

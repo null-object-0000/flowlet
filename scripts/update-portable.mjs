@@ -1,5 +1,20 @@
-// Electron 便携版更新：构建、停止目标实例、覆盖程序文件并保留数据、重启。
-// 旧 Tauri 便携版不再支持原地更新，请使用独立的 Electron 程序目录。
+// 便携版一键更新：构建 -> 停止当前实例 -> 覆盖程序文件 -> 重新启动。
+//
+// Electron 程序布局：可执行文件 Flowlet(.exe) + resources/app.asar，
+// 产物来自 packages/flowlet-desktop/release。
+//
+// 用法：
+//   npm run desktop:update:portable                   # 更新 Electron 便携版（自动识别目录）
+//   node scripts/update-portable.mjs --target <目录>  # 显式指定
+//
+// 选项：
+//   --target <目录>                 显式指定需要更新的便携版目录
+//   --replace-config                用仓库 config.json 覆盖目标配置
+//   --no-restart                    更新完成后不重新启动
+//   --skip-build                    跳过构建，直接用现有便携版产物覆盖
+//   --dry-run                       只显示识别结果，不构建、不停止、不覆盖
+//   --help                          显示帮助
+
 import {
   cpSync,
   existsSync,
@@ -18,22 +33,18 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(SCRIPT_DIR, "..");
 const PACKAGE_JSON = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8"));
 const VERSION = PACKAGE_JSON.version;
-const ARCH = process.arch.replace("x86_", "x").replace("x86", "x64");
+const ARCH = process.arch;
 const PLATFORM = process.platform;
 
-/** Electron 的平台产物布局。 */
-const LAYOUTS = {
-  electron: {
-    key: "electron",
-    executable: PLATFORM === "win32" ? "Flowlet.exe" : "flowlet",
-    directoryName: PLATFORM === "win32"
-      ? `Flowlet_${VERSION}_win32_${ARCH}_portable`
-      : `Flowlet_${VERSION}_linux_${ARCH}_portable`,
-    buildScript: "desktop:portable",
-    buildRoot: join(PROJECT_ROOT, "packages", "flowlet-desktop", "release", "portable"),
-    // Electron 便携版是整棵应用目录（exe + resources/ + locales/ …），按目录覆盖。
-    marker: (dir) => existsSync(join(dir, "resources", "app.asar")),
-  },
+/** Electron 便携版按整棵应用目录覆盖，始终保留运行数据。 */
+const ELECTRON = {
+  key: "electron",
+  executable: PLATFORM === "win32" ? "Flowlet.exe" : "flowlet",
+  directoryName: PLATFORM === "win32"
+    ? `Flowlet_${VERSION}_win32_${ARCH}_portable`
+    : `Flowlet_${VERSION}_linux_${ARCH}_portable`,
+  buildScript: "desktop:portable",
+  buildRoot: join(PROJECT_ROOT, "packages", "flowlet-desktop", "release", "portable"),
 };
 
 /** Electron 覆盖时不能碰的东西：数据、配置、便携标记。 */
@@ -56,7 +67,6 @@ function printHelp() {
   node scripts/update-portable.mjs --target <便携版目录>
 
 选项：
-  --layout <auto|electron>  程序布局（默认 auto）
   --target <目录>                 显式指定需要更新的便携版目录
   --replace-config                同时用仓库 config.json 覆盖目标配置
   --no-restart                    更新完成后不重新启动 Flowlet
@@ -68,7 +78,6 @@ function printHelp() {
 function parseArgs(argv) {
   const options = {
     target: null,
-    layout: "auto",
     replaceConfig: false,
     restart: true,
     skipBuild: false,
@@ -82,13 +91,6 @@ function parseArgs(argv) {
       const value = argv[index + 1];
       if (!value || value.startsWith("--")) throw new Error("--target 后必须提供目录");
       options.target = resolve(value);
-      index += 1;
-    } else if (arg === "--layout") {
-      const value = argv[index + 1];
-      if (value !== "auto" && value !== "electron") {
-        throw new Error("--layout 只能是 auto / electron");
-      }
-      options.layout = value;
       index += 1;
     } else if (arg === "--replace-config") {
       options.replaceConfig = true;
@@ -114,17 +116,15 @@ function runPowerShell(command) {
     ["-NoProfile", "-NonInteractive", "-Command", command],
     { cwd: PROJECT_ROOT, encoding: "utf8", windowsHide: true },
   );
-  if (result.error) throw new Error(`无法启动 PowerShell：${result.error.message}`);
   if (result.status !== 0) {
-    throw new Error(result.stderr?.trim() || result.stdout?.trim()
-      || `PowerShell 执行失败（退出码 ${result.status}）`);
+    throw new Error(result.stderr.trim() || `PowerShell 执行失败（退出码 ${result.status}）`);
   }
   return result.stdout.trim();
 }
 
-/** 列出正在运行的 Flowlet（用可执行文件路径区分实例）。 */
+/** 列出正在运行的 Electron Flowlet，用可执行文件路径区分实例。 */
 function listFlowletProcesses() {
-  const names = new Set([LAYOUTS.electron.executable]);
+  const names = new Set([ELECTRON.executable]);
 
   if (PLATFORM === "linux") {
     return readdirSync("/proc", { withFileTypes: true })
@@ -159,14 +159,6 @@ function samePath(left, right) {
     return resolve(left).toLocaleLowerCase("en-US") === resolve(right).toLocaleLowerCase("en-US");
   }
   return resolve(left) === resolve(right);
-}
-
-/** 按目录内容判断这是哪套布局。 */
-function detectLayoutByDir(dir) {
-  for (const layout of Object.values(LAYOUTS)) {
-    if (layout.marker(dir)) return layout;
-  }
-  return null;
 }
 
 /** 目标目录：显式 → 运行中的便携版（含 portable.tag）→ Linux 桌面启动器。 */
@@ -220,33 +212,17 @@ function resolveLinuxDesktopTarget() {
   return targetDir;
 }
 
-/** 选定布局：显式指定 > 目标目录特征 > 报错让人指定。 */
-function resolveLayout(options, processes) {
-  if (options.layout !== "auto") return LAYOUTS[options.layout];
-
-  if (options.target) {
-    const detected = detectLayoutByDir(options.target);
-    if (detected) return detected;
-  }
-
-  const targetDir = resolveTargetDirectory(options.target, processes);
-  const detected = detectLayoutByDir(targetDir);
-  if (detected) return detected;
-
-  throw new Error(
-    "目标目录不是 Electron 便携版（缺少 resources/app.asar）；旧 Tauri 版请使用独立的 Electron 程序目录。",
-  );
-}
-
 function validateTarget(targetDir, layout) {
   if (!existsSync(targetDir)) throw new Error(`目标目录不存在：${targetDir}`);
-  if (!layout.marker(targetDir)) throw new Error("目标目录不是 Electron 应用，拒绝覆盖旧版程序");
   const targetExe = join(targetDir, layout.executable);
   if (!existsSync(targetExe)) {
     throw new Error(`目标目录中未找到 ${layout.executable}：${targetDir}`);
   }
   if (!existsSync(join(targetDir, "portable.tag"))) {
     throw new Error(`目标目录中没有 portable.tag，不会覆盖非便携版安装：${targetDir}`);
+  }
+  if (!existsSync(join(targetDir, "resources", "app.asar"))) {
+    throw new Error(`目标目录不是 Electron 应用（缺少 resources/app.asar）：${targetDir}`);
   }
   return targetExe;
 }
@@ -277,8 +253,14 @@ function validateBuildPayload(layout, replaceConfig) {
   if (!existsSync(buildDir)) {
     throw new Error(`构建目录不存在：${buildDir}（先跑 npm run ${layout.buildScript}）`);
   }
-  if (!existsSync(join(buildDir, layout.executable)) || !layout.marker(buildDir)) {
+  if (!existsSync(join(buildDir, layout.executable))) {
     throw new Error(`便携版产物缺少可执行文件：${join(buildDir, layout.executable)}`);
+  }
+  if (!existsSync(join(buildDir, "resources", "app.asar"))) {
+    throw new Error(`便携版产物不完整，缺少 resources/app.asar：${buildDir}`);
+  }
+  if (replaceConfig && !existsSync(join(buildDir, "config.json"))) {
+    throw new Error(`便携版产物缺少 config.json：${buildDir}`);
   }
 }
 
@@ -364,19 +346,21 @@ function copyPayload(layout, targetDir, replaceConfig) {
   mkdirSync(targetDir, { recursive: true });
   const buildDir = buildDirOf(layout);
 
-  // 整棵应用目录覆盖；replaceConfig 仅允许覆盖 config.json。
   for (const entry of readdirSync(buildDir)) {
     if (ELECTRON_PRESERVE.has(entry) && !(replaceConfig && entry === "config.json")) {
       console.log(`  跳过 ${entry}（保留目标现有文件）`);
       continue;
     }
     const source = join(buildDir, entry);
-    const target = join(targetDir, entry);
+    const target = resolve(targetDir, entry);
+    if (dirname(target) !== resolve(targetDir) || samePath(buildDir, targetDir)) {
+      throw new Error(`拒绝覆盖不安全的目标路径：${target}`);
+    }
     rmSync(target, { recursive: true, force: true });
     cpSync(source, target, { recursive: true });
     console.log(`  已更新 ${entry}`);
   }
-  console.log("  已保留数据库与运行数据");
+  console.log(`  已保留数据库、data/ 与${replaceConfig ? "已更新" : "现有"} config.json`);
 }
 
 function restartFlowlet(targetExe, shouldRestart) {
@@ -413,11 +397,15 @@ function main() {
     return;
   }
 
-  console.log("=== Flowlet 便携版一键更新 ===");
+  if (PLATFORM !== "linux" && PLATFORM !== "win32") {
+    throw new Error("便携版一键更新目前仅支持 Linux / Windows");
+  }
+
+  console.log("=== Flowlet Electron 便携版一键更新 ===");
 
   if (options.dryRun) {
     const processes = listFlowletProcesses();
-    const layout = resolveLayout(options, processes);
+    const layout = ELECTRON;
     const targetDir = resolveTargetDirectory(options.target, processes);
     validateTarget(targetDir, layout);
     console.log(`布局：${layout.key}`);
@@ -428,7 +416,7 @@ function main() {
   }
 
   const processes = listFlowletProcesses();
-  const layout = resolveLayout(options, processes);
+  const layout = ELECTRON;
   console.log(`布局：${layout.key}`);
   console.log(`构建目录：${buildDirOf(layout)}`);
   console.log(`配置策略：${options.replaceConfig ? "覆盖 config.json" : "保留现有 config.json"}`);

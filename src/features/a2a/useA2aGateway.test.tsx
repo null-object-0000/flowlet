@@ -8,6 +8,7 @@ import { useA2aGateway } from "./useA2aGateway";
 
 vi.mock("../../domains/a2a/commands", () => ({
   a2aCommands: {
+    capabilities: vi.fn(),
     list: vi.fn(),
     keys: vi.fn(),
     calls: vi.fn(),
@@ -16,6 +17,7 @@ vi.mock("../../domains/a2a/commands", () => ({
     remove: vi.fn(),
     createKey: vi.fn(),
     revokeKey: vi.fn(),
+    revealKey: vi.fn(),
     invoke: vi.fn(),
   },
 }));
@@ -56,6 +58,9 @@ function setup() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(a2aCommands.capabilities).mockResolvedValue({
+    acpRegistration: false,
+  });
   vi.mocked(a2aCommands.list).mockResolvedValue([agent]);
   vi.mocked(a2aCommands.keys).mockResolvedValue([]);
   vi.mocked(a2aCommands.calls).mockResolvedValue([]);
@@ -91,20 +96,33 @@ describe("A2A management orchestration", () => {
       message: { contextId: "context-7" },
     });
   });
-  it("passes explicit key grants and keeps the one-time token only in transient UI state", async () => {
-    vi.mocked(a2aCommands.createKey).mockResolvedValue({
-      id: "key-1",
-      token: "flwa2a_test",
-    });
+  it("does not fetch or manage separate gateway credentials", async () => {
     const { result } = setup();
-    act(() => {
-      result.current.setKeyName("Hermes");
-      result.current.setGrants(["research"]);
-    });
-    await act(() => result.current.createKey.mutateAsync());
-    expect(a2aCommands.createKey).toHaveBeenCalledWith("Hermes", ["research"]);
-    expect(result.current.newToken).toBe("flwa2a_test");
-    act(() => result.current.setNewToken(""));
-    expect(result.current.newToken).toBe("");
+    await waitFor(() => expect(result.current.agents.isSuccess).toBe(true));
+    expect(a2aCommands.keys).not.toHaveBeenCalled();
+    expect(a2aCommands.createKey).not.toHaveBeenCalled();
+  });
+  it("continues paused tasks but never resubmits a completed task ID", async () => {
+    const { result } = setup();
+    act(() => result.current.setSelected(agent));
+    for (const state of ["TASK_STATE_INPUT_REQUIRED", "TASK_STATE_COMPLETED"]) {
+      vi.mocked(a2aCommands.invoke).mockResolvedValue({
+        status: 200,
+        body: {
+          result: {
+            task: { id: "task-1", contextId: "context-1", status: { state } },
+          },
+        },
+      });
+      await act(() =>
+        result.current.invoke.mutateAsync(result.current.rpc("SendMessage")),
+      );
+      const params = result.current.rpc("SendMessage").params;
+      const message = "message" in params ? params.message : undefined;
+      expect(message).toHaveProperty("contextId", "context-1");
+      if (state === "TASK_STATE_INPUT_REQUIRED")
+        expect(message).toHaveProperty("taskId", "task-1");
+      else expect(message).not.toHaveProperty("taskId");
+    }
   });
 });

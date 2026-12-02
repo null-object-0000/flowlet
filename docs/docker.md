@@ -44,10 +44,15 @@ docker compose ps
 
 | 客户端使用的协议 | 默认 Base URL（替换为你的服务器地址） |
 | --- | --- |
-| OpenAI Chat Completions / Responses（无状态） | `http://192.168.1.10:20135/v1` |
+| OpenAI Chat Completions / Responses（无状态）/ Images / System One | `http://192.168.1.10:20135/v1` |
 | Anthropic Messages | `http://192.168.1.10:20135/anthropic` |
 
 发一条请求，再回「请求日志」确认用的是哪个模型和账号。浏览器版不自动写入本机 Agent 配置。
+
+在 Agent 机器上，`flowlet api guide --json` 提供协议、鉴权和客户端配置指引。
+向 `FLOWLET_CLIENT_TOKEN` 注入模型凭据后，运行
+`flowlet api models --base-url=http://服务器地址:20135 --json` 查询当前开放的模型 ID；
+Anthropic 客户端加 `--protocol=anthropic`。详见 [Flowlet CLI 接入说明](../packages/flowlet-cred/README.md#给-agent-接入模型-api)。
 
 ## 接下来按需阅读
 

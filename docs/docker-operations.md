@@ -68,6 +68,48 @@ SQLite 仅新增 `app_meta` 的 OIDC 准入/展示覆盖和登录方式开关，
 禁用入口拒绝未完成的登录回调，已有会话继续有效；准入和角色修改在下次登录时使用。
 移除 OIDC 覆盖保留入口开关，恢复启动时的部署默认。
 
+### 管理用户与邮箱关联
+
+Web Host 将登录用户档案保存到 SQLite，升级时从旧 `users.json` 一次性迁移，保留稳定的
+`userId`。管理员可在「设置 → 用户管理」搜索用户、调整管理员/只读角色或停用账号；停用与
+角色修改在后续请求立即生效，并至少保留一名启用的管理员。部署时请连同数据卷一起备份。
+已有用户按统一目录的启用状态准入；未入库用户按实例策略准入，认证提供器只负责验证身份。
+
+首次登录自动创建用户，不提供本地密码注册。邮箱忽略首尾空白与大小写；只有 OIDC 的
+`email_verified=true` 或 GitHub `/user/emails` 的 primary + verified 邮箱才默认关联多个
+登录身份。没有验证邮箱的身份按 issuer + subject 独立记录。换邮箱仍保留用户 ID；不会修改
+邮箱的点号或加号标签。现有配置、服务凭据、请求记录仍是实例共享资源，此功能不引入用户
+数据隔离。静态管理凭据属于实例管理员入口，不伪造为邮箱用户。
+
+### 用户、会话、个人凭据与审计（SQLite）
+
+用户、身份绑定、浏览器会话、个人 API 凭据、CLI 归属和安全审计统一保存在 Host SQLite
+数据库的 `security_*` 表中。首次升级在事务内导入 `users.json` 与 `admin-sessions.json`，
+保留用户 ID 和可关联的现有登录态（无法确认归属的旧会话需重新登录）；迁移标记防止重启后重复导入或复活已撤销的会话。旧文件保留作备份，
+迁移后修改旧文件不会影响运行状态。损坏或冲突的旧记录停止迁移，不静默丢弃。
+
+- 「设置 → 个人访问」管理本人会话、个人 API 凭据和本人授权的 CLI。静态管理凭据不伪造
+  个人身份；已有无归属的 CLI 授权保持兼容，由管理员在原服务凭据页面管理。
+- 个人凭据只在创建响应里显示一次，服务端只保存 SHA-256 哈希。有效期 1–90 天，可撤销；
+  用户停用或失去对应权限后，下一次调用立即拒绝。三种作用域分别为 `observe`（明确列出的
+  只读管理命令）、`credentials:read`（仅导出服务凭据）、`models:invoke`（仅模型代理）。
+  后两者要求用户当前为管理员；个人凭据不能创建新凭据或修改配置。
+- 使用 `models:invoke` 的模型请求记录 `user_id` 和 `credential_id`，请求详情展示归属。
+  上游仍只接收渠道账号的鉴权，不发送个人凭据或用户标识。旧共享 Client Token 继续兼容，
+  它及历史请求不推测个人归属。A2A/ACP 入口仍使用原模型 Client Token。
+- Cookie 会话按用户撤销，支持退出当前会话或其他设备；每次鉴权重新检查 SQLite 会话与
+  当前用户状态，其他 Host 实例撤销后不会被进程内缓存复活。角色由首次登录初始化，后续由
+  用户管理维护；这里没有实现上游群组持续同步或企业级 RBAC。
+- 所有 Web 命令在 `web/permissions.ts` 明确登记为观测、管理员或本人操作；未知命令不继承
+  权限。本人操作的用户 ID 来自认证上下文，不接受请求体里的用户 ID。
+- 「设置 → 操作审计」展示最近 200 条安全操作：操作者、凭据 ID、动作、目标 ID 与结果；
+  不记录请求参数、凭据明文或导出内容。执行前写 pending，完成后标记 success/failed，
+  因此进程异常退出留下的 pending 表示结果未确认。
+
+备份应包含 SQLite 数据库与 `secret.key`。上线后发生过权限修改或会话撤销时，不应直接回滚到
+只读旧 JSON 文件的版本，否则旧安全状态可能重新生效；应使用兼容 SQLite 安全表的镜像，或
+同时恢复经核对的完整备份。升级迁移不删除旧文件，但它们不再是最新安全状态的来源。
+
 ## 配置与数据
 
 | 环境变量 | 默认值 / 用途 |
@@ -99,7 +141,6 @@ SQLite 仅新增 `app_meta` 的 OIDC 准入/展示覆盖和登录方式开关，
 | `FLOWLET_CATALOG_DIR` | `/data/catalogs`，价格目录同步文件持久化位置 |
 | `FLOWLET_SHUTDOWN_ABORT_MS` | 进程退出时在途请求的宽限毫秒数，默认 `250`；超时后强制断开连接，避免容器 stop 被长 SSE 拖到 `stop_grace_period` |
 | `FLOWLET_SHUTDOWN_HARD_EXIT_MS` | 关闭硬超时毫秒数，默认 `2000`；超过后直接退出进程 |
-| `RUST_LOG` | `info`（Rust 版；Node Host 不使用） |
 | `NODE_ENV` | `production`（Node Host） |
 
 Compose 使用命名卷 `flowlet-data` 持久化 `/data`；容器以 UID/GID `10001:10001` 运行。自定义绑定目录时需赋予该用户写权限。
@@ -118,7 +159,6 @@ docker compose start flowlet
 不要运行 `docker compose down -v`，除非明确需要删除所有账号与日志。
 升级代码后运行 `docker compose up -d --build`，保留同一个数据卷。`/health` 是无需凭据的进程存活检查，Dockerfile 已配置 healthcheck；健康并不代表上游渠道可用。
 
-构建时若 Debian 官方源较慢，可在 `.env` 中设置 `DEBIAN_MIRROR=http://mirrors.tuna.tsinghua.edu.cn` 后重新构建。替换范围仅限构建容器的软件源，仍使用 Debian 仓库签名验证；参见 [TUNA Debian 镜像说明](https://mirrors.tuna.tsinghua.edu.cn/help/debian/)。Docker Hub 基础镜像需要由宿主机拉取，`DEBIAN_MIRROR` 不替代 Docker 镜像仓库。
 
 ## 升级与停机窗口
 

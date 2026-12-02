@@ -15,7 +15,9 @@ let homeOverride: string | null = null;
 
 /**
  * 覆盖 `homeDir()` 返回值。**仅供进程内测试**：命令层测试需要把 Agent 用户配置
- * 写到临时目录，不能污染开发机的真实 home。生产路径始终使用 `os.homedir()`。
+ * 写到临时目录，不能污染开发机的真实 home。覆盖生效时同时忽略外部 `CLAUDE_CONFIG_DIR` /
+ * `CODEX_HOME` / `DSH_HOME` / `HERMES_HOME` 环境变量，避免宿主机 Agent 会话的环境变量
+ * 穿透测试隔离改写真实配置。生产路径始终使用 `os.homedir()`。
  */
 export function setHomeDirForTests(value: string | null): void {
   homeOverride = value;
@@ -28,6 +30,7 @@ export function homeDir(): string {
 
 /** 读取非空环境变量；空串按未设置处理（既有 `var_os(...).filter(!is_empty)`）。 */
 function envPath(name: string): string | null {
+  if (homeOverride !== null) return null;
   const value = process.env[name];
   return value !== undefined && value !== "" ? value : null;
 }

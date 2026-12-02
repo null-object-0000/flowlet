@@ -42,6 +42,7 @@ import {
   ensurePresetBalanceQuery,
   ensurePresetFilesApi,
   ensurePresetPlatformUrls,
+  ensurePresetSupportedProtocols,
   ensurePresetScrapeBalance,
   getAppMeta,
   latestBalanceSnapshots,
@@ -286,6 +287,10 @@ export class SqliteStorage {
 
   ensurePresetFilesApi(presets: JsonRow[]): void {
     ensurePresetFilesApi(this.#db, presets);
+  }
+
+  ensurePresetSupportedProtocols(presets: JsonRow[]): void {
+    ensurePresetSupportedProtocols(this.#db, presets);
   }
 
   /** 返回规范化后的账号列表（Node Host save_channel_accounts 之后由 web 回读）。 */

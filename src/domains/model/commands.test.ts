@@ -6,7 +6,7 @@ import type { RouteCandidate } from "./types";
 
 const invokeMock = vi.fn((_command: string, _args?: Record<string, unknown>): Promise<unknown> => Promise.resolve(undefined));
 
-vi.mock("../../platform/tauri/client", () => ({
+vi.mock("../../platform/host/client", () => ({
   invokeCommand: (command: string, args?: Record<string, unknown>) => invokeMock(command, args),
   toAppError: (error: unknown, code: string) => ({ code, message: String(error), retryable: true }),
 }));
@@ -84,6 +84,31 @@ describe("mergeDefaultRoutes", () => {
     id: "deepseek",
     supported_protocols: ["openai", "anthropic"],
   } as ChannelPreset;
+
+  it.each([
+    ["gpt-6.2-sol", "openai/gpt-6.2-sol"],
+    ["gpt-6.2-astra", "openai/gpt-6.2-astra"],
+    ["hy4", "tencent/hy4"],
+    ["hy4-flash", "tencent/hy4-flash"],
+    ["qwen4-max", "qwen/qwen4-max"],
+    ["kimi-k3.1-pro", "moonshotai/kimi-k3.1-pro"],
+  ])("routes selected %s resources without exposing unsynced or unselected models", (id, upstream) => {
+    const relay = {
+      ...account,
+      channel_id: "custom",
+      base_url_override: "https://relay.example/v1",
+      exposed_models: [upstream],
+      synced_models: [upstream],
+    } as ChannelAccount;
+    const relayPreset = { id: "custom", vendor: "custom", supported_protocols: ["openai", "responses"] } as ChannelPreset;
+    const routes = mergeDefaultRoutes([], [relay], [relayPreset]);
+    expect(routes.map((route) => [route.virtual_model_id, route.upstream_model, route.client_protocol])).toEqual([
+      [id, upstream, "openai"],
+      [id, upstream, "responses"],
+    ]);
+    expect(mergeDefaultRoutes([], [{ ...relay, synced_models: [] }], [relayPreset])).toEqual([]);
+    expect(mergeDefaultRoutes([], [{ ...relay, exposed_models: [] }], [relayPreset])).toEqual([]);
+  });
 
   it("creates only direct routes for both protocols", () => {
     const routes = mergeDefaultRoutes([], [account], [preset]);
@@ -823,5 +848,82 @@ describe("VibeToken aggregation", () => {
     const existing = { ...routes[0], enabled: false, priority: 17 };
     const reconciled = reconcileAccountRoutes([existing], [account], [preset]);
     expect(reconciled.find((r) => r.id === existing.id)).toMatchObject({ enabled: false, priority: 17 });
+  });
+});
+
+describe("decision model (systemone) routing", () => {
+  const preset = {
+    id: "qwen",
+    supported_protocols: ["openai", "anthropic", "responses", "systemone"],
+  } as ChannelPreset;
+
+  const tokenPlanAccount = {
+    id: "account-qwen-token-plan",
+    channel_id: "qwen",
+    api_key: "sk-sp-test",
+    enabled: true,
+    resource_mode: "token_plan",
+    base_url_override: "https://token-plan.example/compatible-mode/v1",
+    exposed_models: ["decision-model-preview", "qwen3.8-max"],
+    synced_models: ["decision-model-preview", "qwen3.8-max"],
+  } as ChannelAccount;
+
+  // 同一账号从 Token Plan 切回按量付费：id 不变，只清空资源模式与网关地址。
+  const paygAccount = {
+    ...tokenPlanAccount,
+    resource_mode: "pay_as_you_go",
+    base_url_override: null,
+    workspace_default_base_url: null,
+  } as ChannelAccount;
+
+  it("creates only a systemone route for the decision model", () => {
+    const routes = mergeDefaultRoutes([], [tokenPlanAccount], [preset]);
+    expect(
+      routes
+        .filter((route) => route.virtual_model_id === "decision-model-preview")
+        .map((route) => [route.client_protocol, route.upstream_model]),
+    ).toEqual([["systemone", "decision-model-preview"]]);
+    // 同一账号的对话模型不进 systemone，决策模型也不进对话协议。
+    expect(
+      routes
+        .filter((route) => route.virtual_model_id === "qwen3.8-max")
+        .map((route) => route.client_protocol),
+    ).toEqual(["openai", "anthropic", "responses"]);
+  });
+
+  it("does not create a systemone route without an account-level gateway URL", () => {
+    const routes = mergeDefaultRoutes([], [paygAccount], [preset]);
+    expect(routes.some((route) => route.client_protocol === "systemone")).toBe(false);
+    expect(routes.some((route) => route.virtual_model_id === "decision-model-preview")).toBe(false);
+  });
+
+  it("routes the decision model on a custom channel whose Base URL serves /systemone", () => {
+    const customPreset = {
+      id: "custom",
+      supported_protocols: ["openai", "systemone"],
+    } as ChannelPreset;
+    const customAccount = {
+      id: "account-friday",
+      channel_id: "custom",
+      api_key: "sk-test",
+      enabled: true,
+      base_url_override: "https://oneai.example/v1",
+      exposed_models: ["decision-model-preview"],
+      synced_models: ["decision-model-preview"],
+    } as ChannelAccount;
+    const routes = mergeDefaultRoutes([], [customAccount], [customPreset]);
+    expect(routes.map((route) => [route.virtual_model_id, route.client_protocol])).toEqual([
+      ["decision-model-preview", "systemone"],
+    ]);
+  });
+
+  it("drops a stale systemone route after switching back to pay-as-you-go", () => {
+    const existing = mergeDefaultRoutes([], [tokenPlanAccount], [preset]).filter(
+      (route) => route.client_protocol === "systemone",
+    );
+    expect(existing).toHaveLength(1);
+    const reconciled = reconcileAccountRoutes(existing, [paygAccount], [preset]);
+    expect(reconciled.some((route) => route.client_protocol === "systemone")).toBe(false);
+    expect(reconciled.some((route) => route.virtual_model_id === "decision-model-preview")).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-name: Android build
+name: Build installers
 
 on:
   workflow_dispatch:
@@ -13,10 +13,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  android:
-    name: Android arm64
-    runs-on: ubuntu-latest
-
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            platform: windows-latest
+            artifact: windows-x64
+          - name: Linux x64
+            platform: ubuntu-22.04
+            artifact: linux-x64
+          - name: macOS Apple Silicon
+            platform: macos-latest
+            artifact: macos-arm64
+          - name: macOS Intel
+            platform: macos-15-intel
+            artifact: macos-x64
+    runs-on: ${{ matrix.platform }}
     steps:
       - name: Check out release source
         uses: actions/checkout@v7
@@ -24,39 +39,37 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
 
-      - name: Set up Java
-        uses: actions/setup-java@v5
+      # ACP stdio execution uses the official Go A2A bridge on every platform.
+      - name: Set up Go for the ACP bridge
+        uses: actions/setup-go@v6
         with:
-          distribution: temurin
-          java-version: '21'
+          go-version: '1.27.x'
+          cache-dependency-path: packages/flowlet-agent-bridge/go.sum
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-
-      - name: Install Android SDK packages
-        shell: bash
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;30.0.15729638"
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Set up Python for portable ZIPs
+        if: runner.os != 'macOS'
+        uses: actions/setup-python@v7
         with:
-          targets: aarch64-linux-android
+          python-version: '3.x'
 
-      - name: Install frontend dependencies
+      - name: Install dependencies
         run: npm ci
 
-      - name: Test Android synchronization core
-        run: cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --lib --locked
+      - name: Check command registration and types
+        run: |
+          npm run node:commands
+          npm run check
+          npm run node:typecheck
+          npm run desktop:typecheck
 
       - name: Fetch bundled model catalogs
         shell: bash
         run: |
           for attempt in 1 2 3; do
-            npm run fetch:catalogs
-            if [ -s resources/catalogs/models-cn.json ] && [ -s resources/catalogs/models-dev.json ]; then
+            if npm run fetch:catalogs && [ -s resources/catalogs/models-cn.json ] && [ -s resources/catalogs/models-dev.json ]; then
               exit 0
             fi
             echo "Model catalogs are incomplete after attempt ${attempt}; retrying..." >&2
@@ -65,64 +78,65 @@ jobs:
           echo "Failed to fetch the bundled model catalogs" >&2
           exit 1
 
-      - name: Configure Android release signing
-        shell: bash
+      - name: Build Electron installers
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
-            if [ -z "${!name}" ]; then
-              echo "Required GitHub Actions secret is missing: ${name}" >&2
-              exit 1
-            fi
-          done
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run desktop:dist
 
-          keystore_path="$GITHUB_WORKSPACE/src-tauri/gen/android/flowlet-release.jks"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
-          cat > src-tauri/gen/android/keystore.properties <<EOF
-          storePassword=$ANDROID_KEYSTORE_PASSWORD
-          keyPassword=$ANDROID_KEY_PASSWORD
-          keyAlias=$ANDROID_KEY_ALIAS
-          storeFile=$keystore_path
-          EOF
-
-      - name: Build signed Android APK
-        run: npm run tauri:android:build
-
-      - name: Verify and stage Android APK
+      - name: Verify macOS ad-hoc signature
+        if: runner.os == 'macOS'
         shell: bash
         run: |
-          source_apk="src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk"
-          version="$(node -p "require('./package.json').version")"
-          output_dir="src-tauri/target/release/bundle/android"
-          output_apk="$output_dir/Flowlet_${version}_arm64.apk"
+          shopt -s nullglob
+          dmgs=(packages/flowlet-desktop/release/*.dmg)
+          if [ "${#dmgs[@]}" -ne 1 ]; then
+            echo "Expected exactly one macOS DMG" >&2
+            exit 1
+          fi
+          mount_point="$(mktemp -d)"
+          cleanup() {
+            hdiutil detach "$mount_point" -quiet || true
+            rmdir "$mount_point" || true
+          }
+          trap cleanup EXIT
+          hdiutil attach "${dmgs[0]}" -nobrowse -readonly -mountpoint "$mount_point" -quiet
+          app_path="$mount_point/Flowlet.app"
+          codesign --verify --deep --strict --verbose=2 "$app_path"
+          signature_info="$(codesign --display --verbose=4 "$app_path" 2>&1)"
+          printf '%s\n' "$signature_info"
+          if [[ "$signature_info" != *"Signature=adhoc"* ]]; then
+            echo "Expected an ad-hoc macOS signature" >&2
+            exit 1
+          fi
 
-          test -f "$source_apk"
-          mkdir -p "$output_dir"
-          cp "$source_apk" "$output_apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$output_apk"
+      - name: Build Electron portable ZIP
+        if: runner.os != 'macOS'
+        run: node scripts/build-desktop-portable.mjs --no-build
 
-      - name: Upload Android APK workflow artifact
+      - name: Upload installers and portable ZIPs
         uses: actions/upload-artifact@v7
         with:
-          name: flowlet-android-arm64-apk
-          path: src-tauri/target/release/bundle/android/*.apk
+          name: flowlet-${{ matrix.artifact }}
+          path: |
+            packages/flowlet-desktop/release/*.exe
+            packages/flowlet-desktop/release/*.zip
+            packages/flowlet-desktop/release/*.AppImage
+            packages/flowlet-desktop/release/*.deb
+            packages/flowlet-desktop/release/*.dmg
+            packages/flowlet-desktop/release/portable/*.zip
           if-no-files-found: error
 
-      - name: Upload Android APK to the GitHub Release
+      - name: Upload verified assets to the GitHub Release
         if: github.event_name == 'release'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.event.release.tag_name }}" src-tauri/target/release/bundle/android/*.apk --clobber
-
-      - name: Upload Android APK to Pgyer
-        if: github.event_name == 'release'
-        shell: bash
-        env:
-          PGYER_API_KEY: ${{ secrets.PGYER_API_KEY }}
-          RELEASE_NOTES: ${{ github.event.release.body }}
-        run: bash scripts/upload-pgyer.sh src-tauri/target/release/bundle/android/*.apk
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          shopt -s nullglob
+          assets=(packages/flowlet-desktop/release/*.exe packages/flowlet-desktop/release/*.zip packages/flowlet-desktop/release/*.AppImage packages/flowlet-desktop/release/*.deb packages/flowlet-desktop/release/*.dmg packages/flowlet-desktop/release/portable/*.zip)
+          if [ "${#assets[@]}" -eq 0 ]; then
+            echo "No release assets were produced" >&2
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber

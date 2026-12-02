@@ -106,6 +106,17 @@ export function isResponsesPath(rawUrl: string): boolean {
   );
 }
 
+/** `TypeSafe System One` 决策入口（`/systemone` 与 `/v1/systemone`）。 */
+export function isSystemOnePath(rawUrl: string): boolean {
+  const p = pathWithoutQuery(rawUrl).replace(/^\/+/, "");
+  return p === "systemone" || p === "v1/systemone" || p === "openai/v1/systemone";
+}
+
+export function isImagesPath(rawUrl: string): boolean {
+  const path = pathWithoutQuery(rawUrl).replace(/^\/openai\//, "/");
+  return path === "/v1/images/generations" || path === "/v1/images/edits";
+}
+
 export function isModelListRequest(method: string, rawUrl: string): boolean {
   if (method.toUpperCase() !== "GET") return false;
   const path = pathWithoutQuery(rawUrl);
@@ -179,7 +190,7 @@ function stripDuplicateV1(base: string, path: string): string {
 export function buildUpstreamUrl(baseUrl: string, rawUrl: string, protocol: Protocol): string {
   const base = baseUrl.replace(/\/+$/, "");
   const path = rawUrl === "" ? "/" : rawUrl;
-  if (protocol === "openai" || protocol === "responses") {
+  if (protocol !== "anthropic") {
     // 保留 /v1 与 /openai/v1 前缀：base_url 已包含 /openai 或 /v1 的入口前缀。
     const stripped = trimPrefixAll(path, "/openai");
     return stripDuplicateV1(base, stripped) + stripped;
@@ -520,7 +531,15 @@ export function isStreamingResponse(headers: HeaderMapLike): boolean {
 
 // ─── Request classification ─────────────────────────────────────────────────
 
-export type RequestType = "chat" | "code" | "reasoning" | "long_context" | "tool_use" | "unknown";
+export type RequestType =
+  | "chat"
+  | "code"
+  | "reasoning"
+  | "long_context"
+  | "tool_use"
+  | "decision"
+  | "image"
+  | "unknown";
 
 function hasToolUseContent(json: JsonRow): boolean {
   for (const message of asArray(json.messages)) {
@@ -534,7 +553,9 @@ function hasToolUseContent(json: JsonRow): boolean {
 }
 
 /** `packages/flowlet-core/src/storage/scrape.ts::classify_request` 的等价实现。 */
-export function classifyRequest(body: Buffer, _protocol: Protocol): RequestType {
+export function classifyRequest(body: Buffer, protocol: Protocol): RequestType {
+  if (protocol === "systemone") return "decision";
+  if (protocol === "images") return "image";
   const parsed = parseJson(body);
   if (!isRecord(parsed)) return "unknown";
   if (parsed.tools !== undefined || parsed.tool_choice !== undefined || hasToolUseContent(parsed)) {

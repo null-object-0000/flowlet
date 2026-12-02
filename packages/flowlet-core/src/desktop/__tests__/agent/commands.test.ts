@@ -259,6 +259,38 @@ describe("Agent 全局配置命令", () => {
     assert.equal(applied.primary_model, "LongCat-2.5");
   });
 
+  it("宿主存在 CODEX_HOME 等环境变量时，setHomeDirForTests 仍彻底隔离且不污染外部目录", async () => {
+    useResponsesRoute();
+    const externalDir = mkdtempSync(path.join(tmpdir(), "flowlet-external-codex-"));
+    const previousCodexHome = process.env.CODEX_HOME;
+    const previousClaudeDir = process.env.CLAUDE_CONFIG_DIR;
+    const previousDshHome = process.env.DSH_HOME;
+    const previousHermesHome = process.env.HERMES_HOME;
+    process.env.CODEX_HOME = externalDir;
+    process.env.CLAUDE_CONFIG_DIR = externalDir;
+    process.env.DSH_HOME = externalDir;
+    process.env.HERMES_HOME = externalDir;
+    try {
+      const applied = await dispatch("apply_agent_global_config", { agentId: "codex" });
+      assert.equal(applied.state, "flowlet");
+      assert.equal(applied.settings_path, path.join(home, ".codex", "config.toml"));
+      assert.equal(existsSync(path.join(home, ".codex", "config.toml")), true);
+      assert.equal(existsSync(path.join(externalDir, "config.toml")), false);
+      assert.equal(existsSync(path.join(externalDir, "auth.json")), false);
+      assert.equal(existsSync(path.join(externalDir, "model-catalog.flowlet.json")), false);
+    } finally {
+      if (previousCodexHome === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = previousCodexHome;
+      if (previousClaudeDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = previousClaudeDir;
+      if (previousDshHome === undefined) delete process.env.DSH_HOME;
+      else process.env.DSH_HOME = previousDshHome;
+      if (previousHermesHome === undefined) delete process.env.HERMES_HOME;
+      else process.env.HERMES_HOME = previousHermesHome;
+      rmSync(externalDir, { recursive: true, force: true });
+    }
+  });
+
   it("没有可用模型时拒绝写入并保持原文件不变", async () => {
     const codexHome = path.join(home, ".codex");
     mkdirSync(codexHome, { recursive: true });

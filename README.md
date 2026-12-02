@@ -25,7 +25,7 @@
 3. 用 Flowlet 提供的 **Base URL、Client Token 和已开放的模型**配置 Agent。桌面本机模式可为 Claude Code、Codex、OpenCode、Pi 等受支持工具备份、写入和恢复配置；其它兼容客户端可手动接入。
 4. 发出一个请求，在「请求日志」查看实际路由、上游结果和用量。能关联到会话的请求也可从「会话管理」查看。
 
-Flowlet 不做跨协议转换。OpenAI Chat Completions、Anthropic Messages、无状态 OpenAI Responses 等入口的适用范围，见[支持矩阵](docs/support-matrix.md)。开放模型以[模型目录](model-catalog.json)和账号实际可用资源为准。
+Flowlet 不做跨协议转换。OpenAI Chat Completions、Anthropic Messages、无状态 OpenAI Responses、OpenAI Images 和 System One 等入口的适用范围，见[支持矩阵](docs/support-matrix.md)。开放模型以[模型目录](model-catalog.json)和账号实际可用资源为准。
 
 ## 数据在哪里
 
@@ -36,13 +36,13 @@ Flowlet 不做跨协议转换。OpenAI Chat Completions、Anthropic Messages、�
 ## 文档与反馈
 
 - [安装与首次使用](docs/installation.md) · [Docker 部署](docs/docker.md) · [支持矩阵](docs/support-matrix.md)
-- [Agent 网关：A2A](docs/a2a-gateway.md)
+- [Agent 网关：A2A](docs/a2a-gateway.md) · [ACP 桥接](docs/acp-bridge.md)
 - [配置与数据保留策略](docs/config.md) · [更新日志](CHANGELOG.md) · [反馈问题](https://github.com/null-object-0000/flowlet/issues)
 
 <details>
 <summary>从源码运行</summary>
 
-桌面开发使用 Node.js 24+ 和 npm。
+仓库开发使用 Node.js 26 和 npm。构建 ACP 辅助程序还需要 Go（CI 使用 1.27.x）。
 
 ```bash
 git clone https://github.com/null-object-0000/flowlet.git
@@ -50,7 +50,7 @@ cd flowlet
 npm ci
 npm run fetch:catalogs
 npm run desktop:dev
-# 仅预览前端：npm run dev:frontend
+# 仅预览前端：npm run dev
 ```
 
 见[架构](docs/architecture.md)、[Electron 宿主](docs/desktop-electron.md)和[发布构建](docs/release-builds.md)。

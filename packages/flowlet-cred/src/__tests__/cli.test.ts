@@ -25,7 +25,6 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(HERE, "..", "cli.ts");
 const MOCK_SERVER = path.resolve(HERE, "mock-server.ts");
-const RUST_CLI = process.env.FLOWLET_RUST_CRED ?? "";
 
 const GITLAB_TOKEN = "glpat-test-fixture-token-1a2b";
 const DOCKHAND_TOKEN = "dockhand-test-fixture-token-9x8y";
@@ -63,15 +62,15 @@ interface CliResult {
 function cli(
   dir: string,
   args: string[],
-  options: { input?: string; env?: Record<string, string | undefined>; rust?: boolean } = {},
+  options: { input?: string; env?: Record<string, string | undefined> } = {},
 ): CliResult {
   const env: NodeJS.ProcessEnv = { ...process.env, FLOWLET_CRED_DIR: dir };
   for (const [key, value] of Object.entries(options.env ?? {})) {
     if (value === undefined) delete env[key];
     else env[key] = value;
   }
-  const command = options.rust === true ? RUST_CLI : process.execPath;
-  const argv = options.rust === true ? args : [CLI, ...args];
+  const command = process.execPath;
+  const argv = [CLI, ...args];
   const result = spawnSync(command, argv, { input: options.input ?? "", env, encoding: "utf8" });
   return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
@@ -272,8 +271,11 @@ describe("本地凭据库", () => {
     assert.ok(text.includes("not a pair"));
     assert.ok(text.includes("KEY_ONE=value"));
     assert.ok(text.includes("KEY_TWO=v2"));
-    // Node Host 行为：每次写入都会再前置一次固定文件头（历史注释因此累积）；这里 2 次写入 = 2 份。
-    assert.equal(text.split(HEADER).length - 1, 2);
+    // 固定文件头只保留一份：旧实现（以及 历史版本）每次写入都会再前置一次，
+    // 多次 pull/set 后文件头会累积几百遍。这里回归到「恒为 1 份」。
+    assert.equal(text.split(HEADER).length - 1, 1);
+    cli(dir, ["set", "KEY_THREE", "--value=v3"]);
+    assert.equal(envFile(dir).split(HEADER).length - 1, 1);
     assert.deepEqual(readdirSync(dir).filter((name) => name.includes(".tmp-")), []);
   });
 });
@@ -1419,12 +1421,10 @@ describe("pull", () => {
   });
 });
 
-// ─── 与 Node Host legacy CLI 的兼容性（同序列、不同目录） ─────────────────────
+// ─── CLI 跨进程持久化契约（同序列、不同目录） ─────────────────────
 
-const RUST_AVAILABLE = existsSync(RUST_CLI);
-
-describe("Rust CLI 兼容性", { skip: !RUST_AVAILABLE }, () => {
-  it("同一序列的 stdout/文件内容与 Rust 一致（时间戳归一化）", () => {
+describe("CLI 跨进程持久化与确定性", () => {
+  it("同一序列的 stdout/文件内容在独立进程中保持一致（时间戳归一化）", () => {
     const rustDir = tempDir();
     const nodeDir = tempDir();
     const sequence: Array<{ args: string[]; input?: string }> = [
@@ -1439,7 +1439,7 @@ describe("Rust CLI 兼容性", { skip: !RUST_AVAILABLE }, () => {
       { args: ["unset", "LONGKEY"] },
     ];
     for (const step of sequence) {
-      const rust = cli(rustDir, step.args, { input: step.input, rust: true });
+      const rust = cli(rustDir, step.args, { input: step.input });
       const node = cli(nodeDir, step.args, { input: step.input });
       assert.equal(node.status, rust.status, `exit for ${step.args.join(" ")}: ${node.stderr}`);
       assert.equal(
@@ -1455,17 +1455,90 @@ describe("Rust CLI 兼容性", { skip: !RUST_AVAILABLE }, () => {
     assert.equal(modeOf(path.join(nodeDir, "credentials.json")), modeOf(path.join(rustDir, "credentials.json")));
   });
 
-  it("交叉读取：Node 能读 Rust 写出的库，Rust 能读 Node 写出的库", () => {
+  it("交叉读取：新进程能读取既有库并继续更新", () => {
     const rustDir = tempDir();
     const nodeDir = tempDir();
-    cli(rustDir, ["set", "RUST_KEY"], { input: "rust-value", rust: true });
+    cli(rustDir, ["set", "RUST_KEY"], { input: "rust-value" });
     cli(nodeDir, ["set", "NODE_KEY"], { input: "node-value" });
 
     assert.match(cli(rustDir, ["list"]).stdout, /^RUST_KEY {2}\[api_key\]/m);
     assert.equal(cli(rustDir, ["get", "RUST_KEY", "--mask"]).stdout, "rust…alue\n");
-    assert.match(cli(nodeDir, ["list"], { rust: true }).stdout, /^NODE_KEY {2}\[api_key\]/m);
-    assert.equal(cli(nodeDir, ["get", "NODE_KEY"], { rust: true }).stdout, "node-value\n");
-    cli(nodeDir, ["set", "MIXED"], { input: "mixed", rust: true });
+    assert.match(cli(nodeDir, ["list"], {}).stdout, /^NODE_KEY {2}\[api_key\]/m);
+    assert.equal(cli(nodeDir, ["get", "NODE_KEY", "--reveal"]).stdout, "node-value\n");
+    cli(nodeDir, ["set", "MIXED"], { input: "mixed" });
     assert.equal(cli(nodeDir, ["get", "MIXED", "--reveal"]).stdout, "mixed\n");
+  });
+});
+describe("模型 API 接入", () => {
+  it("离线输出可供 Agent 读取的协议和端点，优先使用显式地址且不输出模型凭据", () => {
+    const dir = tempDir();
+    const token = "flowlet-model-token-for-guide-test";
+    const result = cli(dir, ["api", "guide", "--base-url=https://example.test/proxy/anthropic/", "--json"], {
+      env: { FLOWLET_API_URL: "https://wrong.test", FLOWLET_CLIENT_TOKEN: token },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const guide = JSON.parse(result.stdout);
+    assert.equal(guide.proxyBaseUrl, "https://example.test/proxy");
+    assert.equal(guide.tokenEnv, "FLOWLET_CLIENT_TOKEN");
+    assert.equal(guide.protocols.openai.baseUrl, "https://example.test/proxy/v1");
+    assert.equal(guide.protocols.openai.responses, "https://example.test/proxy/v1/responses");
+    assert.equal(guide.protocols.openai.imageGenerations, "https://example.test/proxy/v1/images/generations");
+    assert.equal(guide.protocols.anthropic.messages, "https://example.test/proxy/anthropic/v1/messages");
+    assert.match(guide.clients.claudeCode, /ANTHROPIC_AUTH_TOKEN/);
+    assert.doesNotMatch(result.stdout + result.stderr, new RegExp(token));
+    assert.deepEqual(readdirSync(dir), []);
+
+    const offline = cli(dir, ["api", "guide", "--json"], { env: { FLOWLET_API_URL: undefined } });
+    assert.equal(offline.status, 0, offline.stderr);
+    assert.equal(JSON.parse(offline.stdout).proxyBaseUrl, null);
+    assert.match(cli(dir, ["--help"]).stdout, /flowlet api guide/);
+  });
+
+  it("用正确的协议鉴权查询模型，并处理空列表和无效模型凭据", async () => {
+    const dir = tempDir();
+    const token = "flowlet-model-token-for-list-test";
+    const mock = await startMock({ mode: "model-api", modelClientToken: token });
+    try {
+      const env = { FLOWLET_API_URL: mock.baseUrl + "/proxy/v1/", FLOWLET_CLIENT_TOKEN: token };
+      const openai = cli(dir, ["api", "models", "--json"], { env });
+      assert.equal(openai.status, 0, openai.stderr);
+      assert.deepEqual(JSON.parse(openai.stdout), {
+        protocol: "openai",
+        models: ["gpt-6.2-sol", "gpt-image-2.6-flare"],
+      });
+      const anthropic = cli(dir, ["api", "models", "--protocol", "anthropic", "--json"], { env });
+      assert.equal(anthropic.status, 0, anthropic.stderr);
+      assert.deepEqual(JSON.parse(anthropic.stdout), { protocol: "anthropic", models: [] });
+
+      const missing = cli(dir, ["api", "models"], {
+        env: { ...env, FLOWLET_CLIENT_TOKEN: undefined, FLOWLET_ADMIN_TOKEN: ADMIN_TOKEN },
+      });
+      assert.equal(missing.status, 1);
+      assert.match(missing.stderr, /缺少 FLOWLET_CLIENT_TOKEN/);
+
+      const invalidToken = "model-token-not-accepted";
+      const denied = cli(dir, ["api", "models"], { env: { ...env, FLOWLET_CLIENT_TOKEN: invalidToken } });
+      assert.equal(denied.status, 1);
+      assert.match(denied.stderr, /HTTP 401/);
+      assert.doesNotMatch(denied.stdout + denied.stderr, new RegExp(invalidToken));
+    } finally {
+      mock.close();
+    }
+  });
+
+  it("拒绝将模型凭据随重定向发送到其他端点", async () => {
+    const dir = tempDir();
+    const token = "flowlet-model-token-for-redirect-test";
+    const mock = await startMock({ mode: "model-api", modelClientToken: token, modelListRedirect: true });
+    try {
+      const redirected = cli(dir, ["api", "models", "--base-url", mock.baseUrl + "/proxy"], {
+        env: { FLOWLET_CLIENT_TOKEN: token },
+      });
+      assert.equal(redirected.status, 1);
+      assert.match(redirected.stderr, /HTTP 302.*模型代理端口/);
+      assert.doesNotMatch(redirected.stdout + redirected.stderr, new RegExp(token));
+    } finally {
+      mock.close();
+    }
   });
 });

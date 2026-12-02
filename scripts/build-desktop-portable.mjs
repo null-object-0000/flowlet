@@ -194,7 +194,7 @@ function detectExecutable(dir) {
   return executableLike[0]?.name ?? null;
 }
 
-/** 使用 Python 内置 zipfile 跨平台打包（与 Tauri 便携版共用同一脚本）。 */
+/** 使用 Python 内置 zipfile 跨平台打包。 */
 function zipDir() {
   step("压缩便携版…");
   if (existsSync(ZIP_PATH)) rmSync(ZIP_PATH);

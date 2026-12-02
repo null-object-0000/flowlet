@@ -1,9 +1,9 @@
-import { invokeCommand, toAppError } from "../../platform/tauri/client";
+import { invokeCommand, toAppError } from "../../platform/host/client";
 
 /**
  * 千问平台 device-flow 登录 + 官方 HTTP 接口直连同步的类型化命令边界。
  *
- * Host 侧命令契约（字段已 camelCase）：
+ * Node Host 命令契约（字段已 camelCase）：
  * - qwen_platform_status        → 当前账号的平台登录态
  * - qwen_platform_login_start   → 授权链接与轮询参数
  * - qwen_platform_login_poll    → 轮询结果

@@ -244,10 +244,9 @@ after(async () => {
   for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
 });
 
-let deviceTokenExpiresAt: string;
+const DEVICE_TOKEN_EXPIRES_AT = futureIso(24 * 60 * 60 * 1000);
 
 function installDefaultHandlers(): void {
-  deviceTokenExpiresAt = futureIso();
   mock.on("/cli/device/code", () => ({
     json: {
       Success: true,
@@ -266,7 +265,7 @@ function installDefaultHandlers(): void {
         Status: "complete",
         Credentials: {
           AccessToken: "access-token-1",
-          ExpireTime: deviceTokenExpiresAt,
+          ExpireTime: DEVICE_TOKEN_EXPIRES_AT,
           User: { Id: 1494342465971857 },
         },
       },
@@ -989,7 +988,7 @@ describe("device-flow 登录（本地 mock）", () => {
     const credentials = store.platforms[platformKey];
     assert.ok(credentials !== undefined);
     assert.equal(credentials.accessToken, "access-token-1");
-    assert.equal(credentials.expiresAt, deviceTokenExpiresAt);
+    assert.equal(credentials.expiresAt, DEVICE_TOKEN_EXPIRES_AT);
     assert.equal(credentials.aliyunId, "1494342465971857");
     assert.equal(credentials.email, "nich*****@outlook.com");
     if (process.platform !== "win32") {
@@ -1001,7 +1000,7 @@ describe("device-flow 登录（本地 mock）", () => {
     assert.equal(platformStatus.loggedIn, true);
     assert.equal(platformStatus.aliyunId, "1494342465971857");
     assert.equal(platformStatus.email, "nich*****@outlook.com");
-    assert.equal(platformStatus.expiresAt, deviceTokenExpiresAt);
+    assert.equal(platformStatus.expiresAt, DEVICE_TOKEN_EXPIRES_AT);
 
     logout(ctx, "acc-payg");
     assert.equal(status(ctx, "acc-payg").loggedIn, false);

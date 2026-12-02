@@ -6,6 +6,8 @@ export interface A2aAgentInput {
   allowPrivateNetwork: boolean;
   timeoutSeconds: number;
   upstreamToken?: string;
+  protocol?: "a2a" | "acp";
+  acp?: { command: string; args: string[]; cwd: string };
 }
 export interface A2aAgent extends Omit<A2aAgentInput, "upstreamToken"> {
   endpoint: string;
@@ -29,6 +31,7 @@ export interface A2aKey {
   name: string;
   agentIds: string[];
   createdAt: string;
+  canReveal?: boolean;
 }
 export interface A2aCall {
   id: string;
@@ -44,4 +47,7 @@ export interface A2aCall {
   error: string | null;
   requestBody: string | null;
   responseBody: string | null;
+  finishedAt?: string | null;
+  latestTaskState?: string | null;
+  latestTaskObservedAt?: string;
 }

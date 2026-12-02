@@ -8,9 +8,11 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { CommandError } from "../types.ts";
+import { modelsCnSourceCandidates } from "../catalog/sources.ts";
 import { a2aGateway } from "../a2a/gateway.ts";
+import { acpCapabilities } from "../a2a/acp-runtime.ts";
 import type { JsonRow } from "../types.ts";
-import type { WebContext } from "./context.ts";
+import type { WebContext, RequestActor } from "./context.ts";
 import {
   LOG_CAPTURE_META_KEY,
   UPSTREAM_PROXY_META_KEY,
@@ -50,10 +52,13 @@ import {
 import {
   checkOidcProvider,
   deleteOidcProvider,
+  discoveryHintsFromCheck,
   readLoginMode,
   readOidcProviderSummary,
   saveLoginMode,
   saveOidcProvider,
+  type DiscoveryHints,
+  type OidcCheckResult,
   type OidcProviderInput,
 } from "./auth-oidc-provider.ts";
 import type { AuthProviderId, GithubConfig } from "./auth.ts";
@@ -169,6 +174,39 @@ function parseGithubProviderArg(args: JsonRow): GithubProviderInput {
   };
 }
 
+/** 保存/删除后确认「还能登录」：OIDC-only 部署里把最后一个方式弄没了就拒绝。 */
+function ensureSurvivingLogin(auth: NonNullable<WebContext["auth"]>): void {
+  const tokenUsable = auth.mode() === "token" || auth.config.allowTokenLogin;
+  const providerUsable = auth.enabledProviders().some((id) =>
+    id === "oidc" ? auth.oidcDeployed() : auth.config.github != null,
+  );
+  if (tokenUsable || providerUsable) return;
+  throw CommandError.badRequest(
+    "这样改动后管理台将没有任何可用的登录方式。请保留 GitLab 登录，或先启用 GitHub / 静态管理凭据兜底（FLOWLET_ADMIN_ALLOW_TOKEN_LOGIN=1）",
+  );
+}
+
+/**
+ * 只探 discovery（不验凭据），用于保存时接管 discovery 地址。
+ *
+ * 任何失败都返回 null：保存不该因为「探测超时」被挡死，账号与准入的修改比端点探测更重要；
+ * 端点有问题时「校验」会逐条报出来。
+ */
+async function probeOidcEndpoints(issuer: string): Promise<DiscoveryHints | null> {
+  try {
+    const result = await checkOidcProvider({
+      issuer,
+      discoveryUrl: "",
+      clientId: "",
+      clientSecret: "",
+      insecureHttp: true,
+    });
+    return discoveryHintsFromCheck(result, "");
+  } catch {
+    return null;
+  }
+}
+
 /** 可选的字符串数组参数：缺省 / null 视为「没传」。 */
 function optionalStringList(args: JsonRow, name: string): string[] | null {
   const value = args[name];
@@ -212,6 +250,10 @@ function parseOidcProviderArg(args: JsonRow): OidcProviderInput {
     insecure_http: bool("insecure_http") ?? bool("insecureHttp"),
     pkce: str("pkce"),
     nonce: str("nonce"),
+    generation:
+      typeof args.generation === "number" && Number.isFinite(args.generation)
+        ? Math.trunc(args.generation)
+        : null,
   };
 }
 
@@ -368,16 +410,26 @@ async function syncCatalog(
   const fileName = source === "models-cn" ? "models-cn.json" : "models-dev.json";
   const title = source === "models-cn" ? "models-cn 目录同步" : "models.dev 目录同步";
   void title;
-  let body: string;
-  try {
-    const response = await getUpstream(sourceUrl, { timeoutMs: 30_000, proxy: ctx.upstreamProxy });
-    if (response.status < 200 || response.status >= 300) {
-      throw CommandError.badRequest(`${source} 返回 HTTP ${response.status}`);
+  // models-cn 有主站与 GitHub Pages 镜像两个入口；显式自定义地址不参与回退。
+  const candidates = source === "models-cn" ? modelsCnSourceCandidates(sourceUrl) : [sourceUrl];
+  let body: string | null = null;
+  const failures: string[] = [];
+  for (const candidate of candidates) {
+    try {
+      const response = await getUpstream(candidate, { timeoutMs: 30_000, proxy: ctx.upstreamProxy });
+      if (response.status < 200 || response.status >= 300) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      // 先校验 JSON 再接受该来源，避免把错误页写入目录后才发现。
+      JSON.parse(response.body);
+      body = response.body;
+      break;
+    } catch (error) {
+      failures.push(`${candidate}：${requestErrorDetail(error)}`);
     }
-    body = response.body;
-  } catch (error) {
-    if (error instanceof CommandError) throw error;
-    throw CommandError.badRequest(`请求 ${source} 失败：${requestErrorDetail(error)}`);
+  }
+  if (body === null) {
+    throw CommandError.badRequest(`请求 ${source} 失败：${failures.join("；")}`);
   }
   const contentHash = `sha256:${createHash("sha256").update(body, "utf8").digest("hex")}`;
   const filePath = path.join(ctx.catalogDir, fileName);
@@ -482,11 +534,73 @@ function parseServiceCredentialInput(args: JsonRow): ServiceCredentialInput {
 
 // ─── dispatch ───────────────────────────────────────────────────────────────
 
-export async function dispatch(ctx: WebContext, command: string, rawArgs: unknown): Promise<unknown> {
+export async function dispatch(ctx: WebContext, command: string, rawArgs: unknown, actor?: RequestActor): Promise<unknown> {
   const args = argsObject(rawArgs);
   const s = storageOf(ctx);
 
+  const userId = actor?.userId ?? null;
+  const security = ctx.auth?.userDirectory?.security;
+  const requireUser = () => {
+    if (!userId || !security) throw new CommandError(403, "user_required", "请使用个人账号登录后操作");
+    return userId;
+  };
+  const attachOwners = (rows: JsonRow[]) => {
+    if (!security) return rows;
+    const owners = security?.modelOwners(rows.map(row=>String(row.request_id))) ?? {};
+    return rows.map(row=>({...row, user_id:owners[String(row.request_id)]?.userId??null, credential_id:owners[String(row.request_id)]?.credentialId??null}));
+  };
   switch (command) {
+    case "get_access_policy":
+      return ctx.auth?.accessPolicy?.read() ?? null;
+    case "set_access_policy": {
+      if (!ctx.auth?.accessPolicy) throw CommandError.badRequest("实例访问策略未启用");
+      try { return ctx.auth.accessPolicy.save(args); }
+      catch(error) { throw CommandError.badRequest(error instanceof Error ? error.message : "保存失败"); }
+    }
+    case "list_my_sessions": {
+      const id = requireUser(); return ctx.auth!.listSessions(id, actor?.sessionKey ?? null);
+    }
+    case "revoke_my_other_sessions": {
+      const id = requireUser(); ctx.auth!.revokeOtherSessions(id, actor?.sessionKey ?? null); return null;
+    }
+    case "revoke_my_session": {
+      const id = requireUser(); ctx.auth!.revokeSession(id, argString(args, "id")); return null;
+    }
+    case "list_my_tokens": {
+      const id = requireUser(); return security!.tokens(id);
+    }
+    case "create_personal_token": {
+      const id = requireUser(); return security!.createToken(id, argString(args, "name"), argString(args, "scope"), argInteger(args, "days"));
+    }
+    case "revoke_personal_token": {
+      const id = requireUser(); security!.revokeToken(id, argString(args, "id")); return null;
+    }
+    case "list_my_cli_tokens": {
+      const id = requireUser();
+      return ctx.cliAuth.list().filter(row => security!.cliOwner(String(row.id)) === id);
+    }
+    case "revoke_my_cli_token": {
+      const user = requireUser(), id = argString(args, "id");
+      if (security!.cliOwner(id) === user) ctx.cliAuth.revoke(id);
+      return null;
+    }
+    case "list_security_audit":
+      return security?.auditEntries() ?? [];
+
+    case "list_managed_users":
+      return ctx.auth?.userDirectory?.list() ?? [];
+    case "update_managed_user": {
+      const input = argsObject(args);
+      try {
+        if (!ctx.auth?.userDirectory) throw new Error("用户目录未启用");
+        return ctx.auth.userDirectory.update(argString(input, "id"), input.role, input.enabled);
+      } catch (error) {
+        throw new CommandError(400, "invalid_user", error instanceof Error ? error.message : "更新失败");
+      }
+    }
+
+    case "get_agent_gateway_capabilities":
+      return acpCapabilities(ctx);
     case "list_a2a_agents":
       return a2aGateway(ctx).list();
     case "inspect_a2a_agent":
@@ -494,15 +608,17 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
     case "save_a2a_agent":
       return a2aGateway(ctx).save(args.input);
     case "delete_a2a_agent":
-      a2aGateway(ctx).store.remove(argString(args, "id")); return null;
+      await a2aGateway(ctx).remove(argString(args, "id")); return null;
     case "list_a2a_keys":
       return a2aGateway(ctx).store.keys();
+    case "reveal_a2a_key":
+      return a2aGateway(ctx).revealKey(argString(args, "id"));
     case "create_a2a_key":
       return a2aGateway(ctx).createKey(args.name, args.agentIds);
     case "revoke_a2a_key":
       a2aGateway(ctx).store.revokeKey(argString(args, "id")); return null;
     case "list_a2a_calls":
-      return a2aGateway(ctx).calls(argOptionalString(args, "agentId") ?? undefined);
+      return a2aGateway(ctx).calls(argOptionalString(args, "agentId") ?? undefined, args.activityOnly === true);
     case "invoke_a2a_agent":
       return a2aGateway(ctx).invoke(argString(args, "id"), args.rpc);
     case "ipc_ping":
@@ -619,6 +735,7 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
       // Node Host LogsPageResult 是 camelCase 结构体：page/pageSize。storage 层曾用
       // page_size（历史 stub 契约），这里做一次字段归一，保证 Web 输出与 Node Host 逐字段一致。
       const page = s.listRequestLogsPage(parseLogsFilter(args));
+      if (Array.isArray(page.rows)) page.rows = attachOwners(page.rows as JsonRow[]);
       if (page && typeof page === "object" && !("pageSize" in page) && "page_size" in page) {
         const { page_size: pageSize, ...rest } = page as JsonRow;
         return { ...rest, pageSize };
@@ -642,7 +759,7 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
     case "list_request_log_channel_accounts":
       return s.listRequestLogChannelAccounts();
     case "get_request_log_detail":
-      return s.listRequestLogsByRequestId(argString(args, "requestId"));
+      return attachOwners(s.listRequestLogsByRequestId(argString(args, "requestId")) as JsonRow[]);
 
     case "list_agent_sessions":
       return s.listObservedAgentSessionsPage(parseAgentSessionsFilter(args));
@@ -734,7 +851,7 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
         state: argString(args, "state"),
         codeChallenge: argString(args, "codeChallenge"),
         name: argOptionalString(args, "name"),
-      });
+      }, actor?.userId ?? null);
     case "list_cli_auth_tokens":
       return ctx.cliAuth.list();
     case "revoke_cli_auth_token":
@@ -781,43 +898,87 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
       ctx.auth?.applyGithubConfig(null);
       return null;
     }
-    // ── 管理台登录提供方（OIDC / GitLab）：准入与角色可在界面上改，改完立即生效 ──
+    // ── 管理台登录提供方（OIDC / GitLab）：认证连接配置，准入/角色由实例策略维护 ──
+    // 保存即热替换（含 issuer / client），并从库内恢复，不需要重启容器。
     case "get_oidc_auth_provider": {
-      const summary = readOidcProviderSummary(ctx.storage, ctx.auth?.config.oidc ?? null);
-      // 部署级配置缺失时，光有库里记录也登录不了：明确告诉界面「开关无效」。
-      return { ...summary, deployment_ready: ctx.auth?.oidcDeployed() === true };
+      const summary = readOidcProviderSummary(ctx.storage, ctx.auth?.oidcDeployment ?? null);
+      // deployment_ready 保留给旧界面：现在「配置齐全」不再依赖部署环境变量。
+      return { ...summary, deployment_ready: summary.configured };
     }
     case "set_oidc_auth_provider": {
       const input = parseOidcProviderArg(args);
-      let override: ReturnType<typeof saveOidcProvider>;
+      const auth = ctx.auth;
+      // 表单只填 issuer、没填 discovery 时先探一次，把 discovery 地址接过来：否则保存后
+      // 第一次登录才发现「issuer 与 discovery 声明不一致」。探测失败不挡保存，
+      // 失败项会出现在「校验」里。
+      let discovery: DiscoveryHints | null = null;
+      if (!input.discovery_url && (input.issuer ?? "").trim() !== "") {
+        discovery = await probeOidcEndpoints((input.issuer ?? "").trim());
+      }
+      let result: ReturnType<typeof saveOidcProvider>;
       try {
-        override = saveOidcProvider(ctx.storage, input, ctx.auth?.oidcDeployment ?? null);
+        result = saveOidcProvider(ctx.storage, ctx.secrets, input, {
+          envConfig: auth?.oidcDeployment ?? null,
+          publicWebUrls: auth?.config.publicWebUrls ?? [],
+          discovery,
+        });
       } catch (error) {
         throw CommandError.badRequest(error instanceof Error ? error.message : String(error));
       }
-      ctx.auth?.applyOidcRuntimeConfig(override);
-      return null;
+      if (auth !== undefined) {
+        const previous = auth.config.oidc;
+        auth.applyOidcConfig(result.config);
+        // 「最后一个登录方式」这条安全线对 OIDC 同样适用。
+        try {
+          ensureSurvivingLogin(auth);
+        } catch (error) {
+          auth.applyOidcConfig(previous);
+          throw error;
+        }
+      }
+      return { generation: result.generation, adopted_endpoints: result.adoptedEndpoints };
     }
     case "delete_oidc_auth_provider": {
       const auth = ctx.auth;
-      if (auth === undefined || auth.config.oidc === null) {
+      if (auth !== undefined) {
+        const tokenUsable = auth.mode() === "token" || auth.config.allowTokenLogin;
+        const otherProvider = auth.config.github !== null &&
+          auth.enabledProviders().some((id) => id === "github");
+        if (!tokenUsable && !otherProvider) {
+          throw CommandError.badRequest(
+            "移除 GitLab 登录前请先启用 GitHub，或在部署环境开启静态管理凭据兜底（FLOWLET_ADMIN_ALLOW_TOKEN_LOGIN=1），否则将无法再登录",
+          );
+        }
         deleteOidcProvider(ctx.storage);
-        return null;
+        auth.applyOidcConfig(null);
+      } else {
+        deleteOidcProvider(ctx.storage);
       }
-      deleteOidcProvider(ctx.storage);
-      auth.resetOidcRuntimeConfig();
       return null;
     }
     case "check_oidc_auth_provider": {
-      const env = ctx.auth?.oidcDeployment;
-      if (!env) throw CommandError.badRequest("请先在部署环境配置 OIDC");
-      return await checkOidcProvider({
-        issuer: env.issuer,
-        discoveryUrl: env.discoveryUrl,
-        clientId: env.clientId,
-        clientSecret: env.clientSecret,
-        insecureHttp: env.insecureHttp,
+      const input = parseOidcProviderArg(args);
+      const env = ctx.auth?.oidcDeployment ?? null;
+      const stored = readOidcProviderSummary(ctx.storage, env);
+      const issuer = (input.issuer ?? "").trim() || stored.issuer;
+      if (issuer === "") throw CommandError.badRequest("校验需要 issuer");
+      // 表单不回显 secret：留空就用已存的（库内配置 > 部署环境变量）。
+      const clientSecret = (input.client_secret ?? "").trim() || env?.clientSecret || "";
+      const explicitRedirects = input.redirect_urls ?? [];
+      const redirectUrls = explicitRedirects.length > 0
+        ? explicitRedirects
+        : (ctx.auth?.config.oidc?.redirectUrls ?? []);
+      const discoveryUrl = (input.discovery_url ?? "").trim() || stored.discovery_url;
+      const result = await checkOidcProvider({
+        issuer,
+        discoveryUrl,
+        clientId: (input.client_id ?? "").trim() || stored.client_id,
+        clientSecret,
+        insecureHttp: input.insecure_http === true || stored.insecure_http,
+        redirectUrls,
+        pkce: input.pkce ?? stored.pkce,
       });
+      return { ...result, discovery_url: discoveryUrl } satisfies OidcCheckResult & { discovery_url: string };
     }
 
     // ── 启用哪些登录方式：oidc / github 可各自开关 ─────────────────────────

@@ -1,3 +1,7 @@
+import { PersonalAccessPanel } from "./PersonalAccessPanel";
+import { SecurityAuditPanel } from "./SecurityAuditPanel";
+import { UsersPanel } from "./UsersPanel";
+import { FlowletLogo } from "../shared/ui/FlowletLogo";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -32,7 +36,9 @@ import { UsageCostDisplaySettings } from "../pages/settings/UsageCostDisplaySett
 import { SettingRow, SettingSection } from "../pages/settings/SettingRow";
 import settingsStyles from "../pages/settings/SettingsPage.module.css";
 import navStyles from "../pages/settings/SettingsNav.module.css";
-import { IconCamera, IconCloud, IconLock, IconSetting } from "@douyinfe/semi-icons";
+import { IconCamera, IconCloud, IconLock, IconSetting, IconGithubLogo, IconGitlabLogo, IconChevronRight } from "@douyinfe/semi-icons";
+
+const SETTINGS_TABS: readonly WebSettingsTab[] = ["general", "capture", "cost", "network", "auth", "users", "personal", "audit"];
 import { AuthTab } from "../pages/settings/tabs/AuthTab";
 import { OverviewServiceStrip } from "../pages/overview/OverviewServiceStrip";
 import { OverviewExposedModelsCard } from "../features/exposed-models/OverviewExposedModelsCard";
@@ -102,10 +108,10 @@ export function WebApp() {
   );
 }
 const AUTH_ERROR_TEXT: Record<string, string> = {
-  access_denied: "你取消了 GitLab 授权",
-  allowlist_denied: "当前 GitLab 账号不在允许名单中",
+  access_denied: "登录未完成或账号已停用，请联系管理员",
+  allowlist_denied: "你的账号还没有被授权登录管理台，请联系管理员把你加入「可登录」名单",
   state_invalid: "登录状态已过期，请重新登录",
-  provider_unavailable: "GitLab 暂时不可用，请稍后重试",
+  provider_unavailable: "登录服务暂时不可用，请稍后重试或联系管理员检查 GitLab 连接",
   login_failed: "登录失败，请重新尝试",
   session_expired: "登录已过期，请重新登录",
 };
@@ -207,7 +213,6 @@ function WebSession() {
     // 配了多个提供方（内网 OIDC + 公网 GitHub）就逐个给按钮，不再猜。
     // 提供方开关由管理台自助设置：关掉之后这里就不再有对应入口。
     const providers = authConfig?.providers ?? [];
-    const providerName = providers[0]?.display_name ?? authConfig?.provider.display_name ?? "GitLab";
     const noProvider = providers.length === 0;
     const loginWith = (id?: string) => {
       if (!authConfig) return;
@@ -219,31 +224,41 @@ function WebSession() {
     };
     return (
       <main className={styles.login}>
-        <Card title="登录 Flowlet">
+        <div className={styles.loginLayout}>
+        <section className={styles.loginIntro}><FlowletLogo variant="brand" /><span>FLOWLET CONSOLE</span><h1>模型与 Agent，<br />在此连接。</h1><p>统一接入模型服务，管理你的 Agent，<br />让每一次调用清晰可见。</p><small>你的模型服务工作台</small></section>
+        <section className={styles.loginCard}><header><h2>欢迎回来</h2><p>登录以进入 Flowlet 工作台</p></header>
           <Space vertical align="start" style={{ width: "100%" }}>
             {error && <Banner type="danger" description={error} />}
-            {oidc && providers.length > 1 && (
-              <>
-                <Typography.Text>选择登录方式：</Typography.Text>
+            {oidc && providers.length > 0 && (
+              <div className={styles.loginProviders} aria-label="登录方式">
                 {providers.map((item) => (
-                  <Button key={item.id} theme="solid" onClick={() => loginWith(item.id)}>
-                    使用 {item.display_name} 登录
-                  </Button>
+                  <button
+                    className={styles.providerButton}
+                    type="button"
+                    key={item.id}
+                    onClick={() => loginWith(item.id)}
+                    aria-label={`使用 ${item.display_name} 登录`}
+                  >
+                    <span className={`${styles.providerIcon} ${item.id === "oidc" ? styles.organizationIcon : ""}`} aria-hidden="true">
+                      {item.id === "github" ? <IconGithubLogo /> : item.display_name.toLowerCase().includes("gitlab") ? <IconGitlabLogo /> : <IconLock />}
+                    </span>
+                    <span className={styles.providerCopy}>
+                      <strong>使用 {item.display_name} 登录</strong>
+                      <small>{item.id === "github" ? "通过 GitHub 账号继续" : "组织账号 · 单点登录"}</small>
+                    </span>
+                    <IconChevronRight className={styles.providerArrow} aria-hidden="true" />
+                  </button>
                 ))}
-              </>
-            )}
-            {oidc && providers.length === 1 && (
-              <>
-                <Typography.Text>使用 {providerName} 账号登录 Flowlet 管理台。</Typography.Text>
-                <Button theme="solid" onClick={() => loginWith()}>
-                  使用 {providerName} 登录
-                </Button>
-              </>
+              </div>
             )}
             {noProvider && !authConfig?.token_login && (
               <Banner
                 type="warning"
-                description="当前没有启用中的登录方式。请联系部署者开启静态管理凭据兜底，或在部署环境重新启用 GitLab OIDC / GitHub 登录。"
+                description={
+                  oidc
+                    ? "当前没有启用中的登录方式。请联系管理员在 Flowlet「设置 → 登录方式」打开 GitLab 或 GitHub 登录；应急时可在部署环境开启静态管理凭据兜底（FLOWLET_ADMIN_ALLOW_TOKEN_LOGIN=1）。"
+                    : "当前没有配置登录方式，请在部署环境设置 FLOWLET_GITHUB_CLIENT_ID / SECRET 或改用管理凭据模式。"
+                }
               />
             )}
             {(!oidc || authConfig?.token_login) && (
@@ -264,21 +279,22 @@ function WebSession() {
                     aria-label="管理凭据"
                     autoComplete="current-password"
                   />
-                  <Button htmlType="submit" theme={oidc ? "borderless" : "solid"} loading={busy}>
+                  <Button htmlType="submit" block size="large" disabled={!token.trim()} theme={oidc ? "borderless" : "solid"} loading={busy}>
                     登录
                   </Button>
                 </Space>
               </form>
             )}
           </Space>
-        </Card>
+          <footer>仅限已获授权的账号访问</footer>
+        </section></div>
       </main>
     );
   }
   return (
     <>
     {isDesktopClient ? <WindowControls /> : null}
-    <DesktopAppFrameView
+    <div className={styles.webShell}><DesktopAppFrameView
       sidebar={
         <Sidebar
           availableRoutes={[
@@ -300,7 +316,7 @@ function WebSession() {
         <Route path="accounts" element={<Navigate to="/" replace />} />
         <Route path="models" element={<ModelServicesPage />} />
         <Route path="credentials" element={<CredentialsPage />} />
-        <Route path="a2a" element={<Suspense fallback={<WebPageFallback title="A2A 网关" />}><A2aPage /></Suspense>} />
+        <Route path="a2a" element={<Suspense fallback={<WebPageFallback title="Agent 网关" />}><A2aPage /></Suspense>} />
         <Route path="logs" element={<RequestLogsPage />} />
         <Route
           path="sessions"
@@ -338,12 +354,12 @@ function WebSession() {
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </DesktopAppFrameView>
+    </DesktopAppFrameView></div>
     </>
   );
 }
 
-type WebSettingsTab = "general" | "capture" | "cost" | "network" | "auth";
+type WebSettingsTab = "general" | "capture" | "cost" | "network" | "auth" | "users" | "personal" | "audit";
 
 function WebSettings({
   onLogout,
@@ -357,18 +373,25 @@ function WebSettings({
   const { language, setLanguage, theme, setTheme, t } = useAppPreferences();
   const label = identityLabel(identity);
   const isViewer = identity?.role === "viewer";
-  const [tab, setTab] = useState<WebSettingsTab>("general");
+  // 冒烟/截图脚本用 `/#/settings?tab=auth` 直达某个设置页签。
+  const [tab, setTab] = useState<WebSettingsTab>(() => {
+    const wanted = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("tab");
+    return SETTINGS_TABS.includes(wanted as WebSettingsTab) ? (wanted as WebSettingsTab) : "general";
+  });
 
   // 二级菜单：与桌面壳「应用设置」同一套结构（左侧分组 + 右侧面板），只保留 Web 端有意义的项。
   const items: Array<{ key: WebSettingsTab; label: string; icon: React.ReactNode }> = [
     { key: "general", label: t("通用"), icon: <IconSetting /> },
+    { key: "personal", label: t("个人访问"), icon: <IconLock /> },
     ...(isViewer
       ? []
       : [
           { key: "capture" as const, label: t("数据捕获"), icon: <IconCamera /> },
           { key: "cost" as const, label: t("费用展示"), icon: <IconCloud /> },
           { key: "network" as const, label: t("网络"), icon: <IconCloud /> },
-          { key: "auth" as const, label: t("登录与访问"), icon: <IconLock /> },
+          { key: "audit" as const, label: t("操作审计"), icon: <IconLock /> },
+          { key: "users" as const, label: t("用户管理"), icon: <IconLock /> },
+          { key: "auth" as const, label: t("登录方式"), icon: <IconLock /> },
         ]),
   ];
 
@@ -377,7 +400,10 @@ function WebSettings({
     capture: { title: t("数据捕获"), desc: t("请求 / 响应内容的捕获与保留策略") },
     cost: { title: t("费用展示"), desc: t("用量页的统一货币折算") },
     network: { title: t("网络"), desc: t("全局请求的代理出口") },
-    auth: { title: t("登录与访问"), desc: t("管理台登录方式、准入名单与角色") },
+    personal: { title: t("个人访问"), desc: t("个人 API 凭据、CLI 授权与登录会话") },
+    audit: { title: t("操作审计"), desc: t("查看用户与凭据的安全操作记录") },
+    users: { title: t("用户管理"), desc: t("用户档案、关联邮箱和访问权限") },
+    auth: { title: t("登录方式"), desc: t("认证提供器、应用凭据与登录入口") },
   };
 
   const generalPanel = (
@@ -486,6 +512,9 @@ function WebSettings({
             {tab === "cost" ? <UsageCostDisplaySettings /> : null}
             {tab === "network" ? <UpstreamProxySettings /> : null}
             {tab === "auth" ? <AuthTab /> : null}
+            {tab === "users" && !isViewer ? <UsersPanel /> : null}
+            {tab === "personal" ? <PersonalAccessPanel identity={identity} /> : null}
+            {tab === "audit" && !isViewer ? <SecurityAuditPanel /> : null}
           </div>
         </article>
       </section>

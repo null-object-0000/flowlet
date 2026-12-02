@@ -1,16 +1,15 @@
 // 打包前从 models.dev 官方拉取最新的 api.json，写入 resources/catalogs/models-dev.json，
-// 由 Electron 和 Android 共用，让用户开箱即用。
+// 由 Electron / Node Host 作为内置模型目录读取，让用户开箱即用。
 //
 // 用法：node scripts/fetch-models-dev.mjs
 
-import { writeFileSync, existsSync, mkdirSync, copyFileSync, unlinkSync } from "node:fs";
+import { writeFileSync, mkdirSync, existsSync, copyFileSync, unlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = join(__dirname, "..");
 const CATALOG_DIR = join(PROJECT_ROOT, "resources", "catalogs");
-mkdirSync(CATALOG_DIR, { recursive: true });
 const DEST = join(CATALOG_DIR, "models-dev.json");
 const BACKUP = join(CATALOG_DIR, "models-dev.json.bak");
 
@@ -55,6 +54,7 @@ async function main() {
       copyFileSync(DEST, BACKUP);
     }
 
+    mkdirSync(CATALOG_DIR, { recursive: true });
     writeFileSync(DEST, body, "utf8");
     const providers = Object.keys(parsed).length;
     let models = 0;

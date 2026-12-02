@@ -1,12 +1,22 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import {
+  createHash,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+} from "node:crypto";
 import { once } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { WebContext } from "../web/context.ts";
 import { CommandError } from "../types.ts";
 import { A2aStore, type A2aAgent, type A2aCall } from "../storage/a2a.ts";
 import { a2aRequest, parseHttpUrl, readLimited } from "./network.ts";
+import { ManagedAcp } from "./acp-managed.ts";
+import { AcpRuntimes, acpCommand, requireAcpRuntime } from "./acp-runtime.ts";
+import type { AcpCommand } from "../storage/a2a.ts";
+import type { AcpFrame } from "../../../flowlet-cred/src/acp-remote.ts";
 import {
   METHODS,
+  ACP_SESSION_EXTENSION,
   PUSH_METHODS,
   RpcError,
   gatewayCard,
@@ -33,6 +43,8 @@ export interface A2aAgentInput {
   timeoutSeconds: number;
   /** omitted = preserve; empty = remove */
   upstreamToken?: string;
+  protocol?: "a2a" | "acp";
+  acp?: AcpCommand;
 }
 
 function inputOf(value: unknown): A2aAgentInput {
@@ -41,8 +53,12 @@ function inputOf(value: unknown): A2aAgentInput {
     throw new Error("Agent ID 需为 1–64 位小写字母、数字、下划线或连字符");
   if (typeof i.name !== "string" || !i.name.trim() || i.name.length > 100)
     throw new Error("请输入不超过 100 字的 Agent 名称");
-  if (typeof i.cardUrl !== "string") throw new Error("请填写 Agent Card URL");
-  parseHttpUrl(i.cardUrl);
+  if (i.protocol !== undefined && i.protocol !== "a2a" && i.protocol !== "acp")
+    throw new Error("不支持的 Agent 接入协议");
+  if (i.protocol !== "acp") {
+    if (typeof i.cardUrl !== "string") throw new Error("请填写 Agent Card URL");
+    parseHttpUrl(i.cardUrl);
+  }
   if (
     typeof i.enabled !== "boolean" ||
     typeof i.allowPrivateNetwork !== "boolean"
@@ -64,7 +80,9 @@ function inputOf(value: unknown): A2aAgentInput {
   return {
     id: i.id,
     name: i.name,
-    cardUrl: i.cardUrl,
+    cardUrl: i.protocol === "acp" ? "" : (i.cardUrl as string),
+    protocol: i.protocol === "acp" ? "acp" : "a2a",
+    acp: i.protocol === "acp" ? acpCommand(i.acp) : undefined,
     enabled: i.enabled,
     allowPrivateNetwork: i.allowPrivateNetwork,
     timeoutSeconds: Number(i.timeoutSeconds),
@@ -144,8 +162,10 @@ export class A2aObserver {
 
 export class A2aGateway {
   readonly store: A2aStore;
+  readonly acp: AcpRuntimes;
   private active = new Set<AbortController>();
   private finishing = new Set<Promise<void>>();
+  private managed = new WeakMap<object, ManagedAcp>();
   private ctx: WebContext;
   constructor(ctx: WebContext) {
     if (process.env.FLOWLET_PUBLIC_A2A_URL) {
@@ -154,15 +174,18 @@ export class A2aGateway {
         throw new Error("FLOWLET_PUBLIC_A2A_URL 必须是根地址");
     }
     this.ctx = ctx;
+    this.acp = new AcpRuntimes(ctx);
     this.store = ctx.storage.withDatabase((db) => new A2aStore(db));
   }
   async close(): Promise<void> {
     for (const controller of this.active) controller.abort();
     await Promise.allSettled([...this.finishing]);
+    await this.acp.close();
   }
   list() {
     return this.store.agents().map(({ tokenCipher, ...a }) => ({
       ...a,
+      protocol: a.protocol ?? "a2a",
       hasUpstreamToken: !!tokenCipher,
       gatewayPath: `/a2a/${a.id}`,
       gatewayUrl: process.env.FLOWLET_PUBLIC_A2A_URL
@@ -185,7 +208,10 @@ export class A2aGateway {
     return cipher ? this.ctx.secrets.decrypt(cipher) : undefined;
   }
   async inspect(raw: unknown) {
+    if (object(raw).protocol === "acp") requireAcpRuntime(this.ctx);
     const input = inputOf(raw);
+    if (input.protocol === "acp")
+      return this.acp.probe(input.name, input.acp!, input.timeoutSeconds);
     const upstream = await a2aRequest(input.cardUrl, {
       allowPrivate: input.allowPrivateNetwork,
       token: this.token(input),
@@ -218,9 +244,13 @@ export class A2aGateway {
     }
   }
   async save(raw: unknown) {
+    if (object(raw).protocol === "acp") requireAcpRuntime(this.ctx);
     const input = inputOf(raw);
+    const previous = this.store.agent(input.id);
+    if (previous && (previous.protocol ?? "a2a") !== input.protocol)
+      throw new Error("已登记 Agent 不可切换接入协议；请使用新的 Agent ID");
     const inspected = await this.inspect(input);
-    const token = this.token(input);
+    const token = input.protocol === "acp" ? undefined : this.token(input);
     this.store.save({
       ...input,
       upstreamToken: undefined,
@@ -229,8 +259,14 @@ export class A2aGateway {
       tokenCipher: token ? this.ctx.secrets.encrypt(token) : null,
       updatedAt: new Date().toISOString(),
     } as A2aAgent);
+    if (input.protocol === "acp") await this.acp.stop(input.id);
     return this.list().find((a) => a.id === input.id);
   }
+  async remove(id: string) {
+    this.store.remove(id);
+    await this.acp.stop(id);
+  }
+  /** Legacy scoped-key management API, retained only for existing integrations. */
   createKey(name: unknown, agentIds: unknown) {
     if (typeof name !== "string" || !name.trim() || name.length > 100)
       throw new Error("请输入调用密钥名称");
@@ -242,8 +278,30 @@ export class A2aGateway {
       throw new Error("请选择已登记的 Agent");
     const token = `flwa2a_${randomBytes(32).toString("base64url")}`;
     const id = randomUUID();
-    this.store.createKey(id, name.trim(), hash(token), [...new Set(agentIds)]);
+    this.store.createKey(
+      id,
+      name.trim(),
+      hash(token),
+      [...new Set(agentIds)],
+      this.ctx.secrets.encrypt(token),
+    );
     return { id, token };
+  }
+  revealKey(id: string) {
+    const secret = this.store.keySecret(id);
+    if (!secret)
+      throw new CommandError(
+        404,
+        "a2a_key_not_found",
+        "调用密钥不存在或已撤销",
+      );
+    if (!secret.cipher)
+      throw new CommandError(
+        409,
+        "a2a_key_original_unavailable",
+        "旧密钥仅保存了哈希，无法还原；请创建替代密钥并更新客户端后撤销旧密钥",
+      );
+    return { id, token: this.ctx.secrets.decrypt(secret.cipher) };
   }
   private agent(id: string) {
     const agent = this.store.agent(id);
@@ -285,12 +343,12 @@ export class A2aGateway {
       throw new RpcError(-32602, "A2A params 必须为对象", rpc.id);
     return rpc;
   }
-  calls(agentId?: string): A2aCall[] {
+  calls(agentId?: string, activityOnly = false): A2aCall[] {
     this.store.pruneBodies(
       this.ctx.logCapture.body_retention_days,
       this.ctx.logCapture.body_max_size_mb,
     );
-    return this.store.calls(agentId);
+    return this.store.calls(agentId, activityOnly);
   }
   private startCall(
     agentId: string,
@@ -309,6 +367,7 @@ export class A2aGateway {
       method,
       startedAt: new Date().toISOString(),
       durationMs: 0,
+      finishedAt: null,
       httpStatus: null,
       taskId: null,
       contextId: null,
@@ -363,11 +422,15 @@ export class A2aGateway {
     let jsonSize = 0;
     try {
       validateCapabilities(agent.card, rpc, service);
-      upstream = await a2aRequest(agent.endpoint, {
-        allowPrivate: agent.allowPrivateNetwork,
-        token: agent.tokenCipher
-          ? this.ctx.secrets.decrypt(agent.tokenCipher)
-          : undefined,
+      const runtime =
+        agent.protocol === "acp" ? await this.acp.ensure(agent) : undefined;
+      upstream = await a2aRequest(runtime?.endpoint ?? agent.endpoint, {
+        allowPrivate: runtime ? true : agent.allowPrivateNetwork,
+        token:
+          runtime?.token ??
+          (agent.tokenCipher
+            ? this.ctx.secrets.decrypt(agent.tokenCipher)
+            : undefined),
         body,
         extensions: service.extensions,
         signal: combined,
@@ -500,6 +563,7 @@ export class A2aGateway {
           contextId: observer.contextId,
           state: observer.state,
           durationMs: Date.now() - started,
+          finishedAt: new Date().toISOString(),
           error: call.error ?? observer.error,
           responseBody: this.ctx.logCapture.capture_res_body
             ? Buffer.concat(collected).toString()
@@ -553,14 +617,172 @@ export class A2aGateway {
     );
     return { status, body: JSON.parse(Buffer.concat(chunks).toString()) };
   }
-  /** Separate data-plane credentials: admin/model/CLI tokens never authorize A2A traffic. */
+  /** Shares the model data-plane Client Token; management/CLI credentials remain separate. */
+  private async forwardNative(
+    agent: A2aAgent,
+    method: string,
+    params: ObjectValue,
+    keyId: string,
+    response: ServerResponse,
+    signal: AbortSignal,
+    contextId?: string,
+  ) {
+    const sensitive = ["authenticate", "logout", "elicitation/reply"].includes(
+      method,
+    );
+    const started = Date.now();
+    const call = this.startCall(
+      agent.id,
+      keyId,
+      method,
+      sensitive ? "" : JSON.stringify({ method, params }),
+    );
+    if (sensitive) call.requestBody = null;
+    const controller = new AbortController();
+    this.active.add(controller);
+    const combined = AbortSignal.any([
+      signal,
+      controller.signal,
+      AbortSignal.timeout(agent.timeoutSeconds * 1000),
+    ]);
+    let done!: () => void;
+    const finishing = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    this.finishing.add(finishing);
+    call.contextId =
+      typeof params.sessionId === "string" ? params.sessionId : null;
+    const limit = Math.max(
+      0,
+      Math.min(Number(this.ctx.logCapture.max_body_bytes) || 0, 64 * 1024),
+    );
+    let captured = "";
+    const emit = async (frame: AcpFrame) => {
+      const bytes = JSON.stringify(frame);
+      if (Buffer.byteLength(bytes) > 4 * 1024 * 1024)
+        throw new Error("ACP frame exceeds 4 MiB");
+      if (
+        !sensitive &&
+        this.ctx.logCapture.capture_res_body &&
+        Buffer.byteLength(captured) < limit
+      )
+        captured = Buffer.from(captured + bytes + "\n")
+          .subarray(0, limit)
+          .toString();
+      if (!response.write(`data: ${bytes}\n\n`))
+        await once(response, "drain", { signal: combined });
+    };
+    try {
+      const runtime = await this.acp.ensureNative(agent, contextId);
+      let managed = this.managed.get(runtime);
+      if (!managed) {
+        managed = new ManagedAcp(
+          runtime.call.bind(runtime),
+          agent.timeoutSeconds,
+          (sessionId, controller, execution) => {
+            const background = this.startCall(
+              agent.id,
+              keyId,
+              "session/prompt",
+              "",
+            );
+            background.contextId = sessionId;
+            background.state = "TASK_STATE_WORKING";
+            background.httpStatus = 200;
+            this.store.record(background);
+            this.active.add(controller);
+            const finished = execution
+              .then(
+                (result) => {
+                  background.state =
+                    result.stopReason === "cancelled"
+                      ? "TASK_STATE_CANCELED"
+                      : "TASK_STATE_COMPLETED";
+                },
+                (error) => {
+                  background.state = "TASK_STATE_FAILED";
+                  background.error =
+                    error instanceof Error
+                      ? error.message.slice(0, 1000)
+                      : "Background ACP failed";
+                },
+              )
+              .finally(() => {
+                background.finishedAt = new Date().toISOString();
+                background.durationMs =
+                  Date.now() - Date.parse(background.startedAt);
+                this.store.record(background);
+                this.active.delete(controller);
+                this.finishing.delete(finished);
+              });
+            this.finishing.add(finished);
+          },
+        );
+        this.managed.set(runtime, managed);
+      }
+      combined.throwIfAborted();
+      response.writeHead(200, {
+        "content-type": "text/event-stream",
+        "cache-control": "no-store",
+        "x-accel-buffering": "no",
+      });
+      call.httpStatus = 200;
+      const result = await managed.call(method, params, combined, emit);
+      if (typeof result.sessionId === "string")
+        call.contextId = result.sessionId;
+      if (method === "session/prompt")
+        call.state =
+          result.stopReason === "cancelled"
+            ? "TASK_STATE_CANCELED"
+            : result.stopReason === "refusal"
+              ? "TASK_STATE_REJECTED"
+              : "TASK_STATE_COMPLETED";
+      await emit({ type: "result", result });
+    } catch (error) {
+      call.error = combined.aborted
+        ? "ACP 调用中断或超时，未自动重试"
+        : (sensitive
+            ? "ACP authentication operation failed"
+            : error instanceof Error
+              ? error.message
+              : "ACP operation failed"
+          ).slice(0, 1000);
+      if (!response.headersSent) throw error;
+      if (!combined.aborted)
+        await emit({
+          type: "error",
+          code:
+            typeof object(error).code === "number"
+              ? Number(object(error).code)
+              : -32603,
+          message: call.error,
+          data: sensitive ? undefined : object(error).data,
+        });
+    } finally {
+      Object.assign(call, {
+        finishedAt: new Date().toISOString(),
+        durationMs: Date.now() - started,
+        responseBody:
+          !sensitive && this.ctx.logCapture.capture_res_body ? captured : null,
+      });
+      try {
+        this.store.record(call);
+      } finally {
+        this.active.delete(controller);
+        this.finishing.delete(finishing);
+        done();
+      }
+    }
+    response.end();
+  }
+
   async handle(
     request: IncomingMessage,
     response: ServerResponse,
     pathname: string,
   ): Promise<void> {
     const match =
-      /^\/a2a\/([a-z0-9][a-z0-9_-]{0,63})(\/\.well-known\/agent-card\.json)?$/.exec(
+      /^\/a2a\/([a-z0-9][a-z0-9_-]{0,63})(\/\.well-known\/agent-card\.json|\/acp)?$/.exec(
         pathname,
       );
     const send = (status: number, value: unknown) => {
@@ -578,7 +800,8 @@ export class A2aGateway {
     }
     try {
       const agent = this.agent(match[1]);
-      const cardRequest = !!match[2];
+      const cardRequest = match[2] === "/.well-known/agent-card.json";
+      const nativeRequest = match[2] === "/acp";
       if (request.method !== (cardRequest ? "GET" : "POST")) {
         request.resume();
         response.setHeader("allow", cardRequest ? "GET" : "POST");
@@ -589,12 +812,25 @@ export class A2aGateway {
         /^Bearer (\S+)$/i.exec(
           String(request.headers.authorization ?? ""),
         )?.[1] ?? "";
-      const keyId = token.startsWith("flwa2a_")
-        ? this.store.authorize(hash(token), agent.id)
-        : null;
+      const clientToken = this.ctx.proxy.bindConfig().default_client_token;
+      const shared =
+        typeof clientToken === "string" &&
+        clientToken.length > 0 &&
+        token.length > 0 &&
+        timingSafeEqual(
+          Buffer.from(hash(token), "hex"),
+          Buffer.from(hash(clientToken), "hex"),
+        );
+      // Read the live proxy token on every request, matching model endpoint rotation.
+      // Legacy scoped keys remain valid for existing clients during migration.
+      const keyId = shared
+        ? "client-token"
+        : token.startsWith("flwa2a_")
+          ? this.store.authorize(hash(token), agent.id)
+          : null;
       if (!keyId) {
         request.resume();
-        send(401, { error: "需要具有该 Agent 权限的 Flowlet A2A 调用密钥" });
+        send(401, { error: "需要 Flowlet Client Token" });
         return;
       }
       if (cardRequest) {
@@ -606,7 +842,18 @@ export class A2aGateway {
         if (root.pathname !== "/")
           throw new Error("FLOWLET_PUBLIC_A2A_URL 必须是根地址");
         const gatewayUrl = new URL(`/a2a/${agent.id}`, root).href;
-        send(200, gatewayCard(agent.card, gatewayUrl, this.iface(agent)));
+        const card = gatewayCard(agent.card, gatewayUrl, this.iface(agent));
+        if (agent.protocol === "acp") {
+          const caps = object(card.capabilities);
+          card.capabilities = {
+            ...caps,
+            extensions: [
+              ...(Array.isArray(caps.extensions) ? caps.extensions : []),
+              { uri: ACP_SESSION_EXTENSION },
+            ],
+          };
+        }
+        send(200, card);
         return;
       }
       let size = 0;
@@ -627,6 +874,66 @@ export class A2aGateway {
       };
       response.on("close", disconnect);
       try {
+        if (nativeRequest) {
+          if (agent.protocol !== "acp")
+            throw new CommandError(
+              404,
+              "acp_not_available",
+              "此 Agent 未提供原生 ACP 会话能力",
+            );
+          const body = object(JSON.parse(Buffer.concat(chunks).toString()));
+          const method = String(body.method);
+          if (
+            ![
+              "initialize",
+              "authenticate",
+              "logout",
+              "elicitation/reply",
+              "session/new",
+              "session/load",
+              "session/list",
+              "session/resume",
+              "session/close",
+              "session/delete",
+              "session/set_config_option",
+              "session/prompt",
+              "session/start",
+              "session/status",
+              "session/subscribe",
+              "session/cancel",
+              "permission/reply",
+            ].includes(method)
+          )
+            throw new CommandError(
+              400,
+              "acp_method_denied",
+              "不支持此 ACP 操作",
+            );
+          const context = request.headers["x-flowlet-acp-context"];
+          if (
+            context !== undefined &&
+            (typeof context !== "string" || !/^[a-f0-9]{64}$/.test(context))
+          )
+            throw new CommandError(
+              400,
+              "invalid_acp_context",
+              "Invalid ACP client context",
+            );
+          const contextId =
+            typeof context === "string"
+              ? createHash("sha256").update(context).digest("hex")
+              : undefined;
+          await this.forwardNative(
+            agent,
+            method,
+            object(body.params),
+            keyId,
+            response,
+            aborted.signal,
+            contextId,
+          );
+          return;
+        }
         await this.forward(
           agent,
           Buffer.concat(chunks).toString(),

@@ -25,9 +25,11 @@ import {
   filesApiRequest,
   getHeader,
   identifyClient,
+  isImagesPath,
   isModelListRequest,
   isResponsesPath,
   isStreamingResponse,
+  isSystemOnePath,
   modelDetailRequestId,
   normalizeResponsesInputItems,
   requestReferencesFilesApi,
@@ -95,6 +97,7 @@ import {
   asArray,
   elapsedMs,
   isRecord,
+  parseJson,
   randomId,
   RateLimiter,
   secondsToMs,
@@ -134,6 +137,8 @@ export interface ActivityTrackerLike {
 }
 
 export interface ProxyDeps {
+  authenticatedClient?: {id:string;name:string};
+  recordRequestOwner?: (requestId:string) => void;
   storage: ProxyStorage;
   identity: ModelIdentityIndex;
   runtimeConfig: ProxyRuntimeConfigSource;
@@ -536,6 +541,17 @@ function responsesUnsupportedMethodPayload(): unknown {
   };
 }
 
+function systemOneUnsupportedMethodPayload(): unknown {
+  return {
+    error: {
+      message:
+        "Flowlet only supports stateless POST /v1/systemone passthrough for the decision model",
+      type: "systemone_unsupported_method",
+      code: "systemone_unsupported_method",
+    },
+  };
+}
+
 function anthropicErrorPayload(errorCode: string, message: string): unknown {
   return { type: "error", error: { type: errorCode, message } };
 }
@@ -645,15 +661,38 @@ async function forwardModelRequest(
   const requestId = randomId();
   const headers = req.headers as HeaderMapLike;
   const capture = readCaptureConfig(deps.storage, deps.configPath);
-  const bodyBytes = await readIncomingBody(req, MODEL_BODY_HARD_LIMIT_BYTES);
   const path = rawUrl;
 
   let protocol: Protocol = initialProtocol;
   if (isResponsesPath(path)) protocol = "responses";
+  else if (isSystemOnePath(path)) protocol = "systemone";
+  else if (isImagesPath(path)) protocol = "images";
 
   if (protocol === "responses" && method !== "POST") {
     sendJson(res, 405, responsesUnsupportedMethodPayload());
     return;
+  }
+  if (protocol === "systemone" && method !== "POST") {
+    sendJson(res, 405, systemOneUnsupportedMethodPayload());
+    return;
+  }
+  if (protocol === "images" && method !== "POST") {
+    sendJson(res, 405, noCandidatePayload(protocol, "images_unsupported_method", "The Images API requires POST"), { allow: "POST" });
+    return;
+  }
+
+  const bodyBytes = await readIncomingBody(req, MODEL_BODY_HARD_LIMIT_BYTES);
+  const contentType = getHeader(headers, "content-type") ?? "";
+  let imageForm: FormData | undefined;
+  if (protocol === "images" && /^multipart\/form-data(?:\s*;|$)/i.test(contentType)) {
+    try {
+      imageForm = await new Response(new Uint8Array(bodyBytes), {
+        headers: { "content-type": contentType },
+      }).formData();
+    } catch {
+      sendJson(res, 400, noCandidatePayload(protocol, "invalid_multipart", "Invalid Images API multipart body"));
+      return;
+    }
   }
 
   const agentSession = extractAgentSession(headers);
@@ -662,7 +701,7 @@ async function forwardModelRequest(
 
   // 会话标题/项目路径只做观测补充：识别出会话身份就先 upsert，与本次请求是否命中路由无关。
   // 未识别会话身份（如 GET /models）时不会写任何元数据行。
-  recordDerivedSessionMetadata(deps.storage, agentSession, bodyBytes);
+  if (protocol !== "images") recordDerivedSessionMetadata(deps.storage, agentSession, bodyBytes);
 
   if (isModelListRequest(method, path)) {
     const response = buildModelListResponse(routes, accounts, channels, protocol, deps.identity);
@@ -685,13 +724,21 @@ async function forwardModelRequest(
     return;
   }
 
-  const publicModel = extractModel(bodyBytes, protocol);
+  const formModels = imageForm?.getAll("model");
+  const publicModel = formModels === undefined
+    ? extractModel(bodyBytes, protocol)
+    : formModels.length === 1 && typeof formModels[0] === "string" ? formModels[0] : null;
+  if (protocol === "images" && !publicModel?.trim()) {
+    sendJson(res, 400, noCandidatePayload(protocol, "invalid_model", "Specify exactly one model for the Images API"));
+    return;
+  }
+  deps.recordRequestOwner?.(requestId);
   const routingModel = publicModel === null ? null : deps.identity.routingModelId(publicModel);
   const requestType = classifyRequest(bodyBytes, protocol);
 
   const { id: clientId, name: clientName } = identifyClientFromHeaders(headers, deps.configPath);
   const defaultClientToken = deps.bindConfig().default_client_token;
-  const tokenClient = identifyClient(headers, defaultClientToken);
+  const tokenClient = deps.authenticatedClient ?? identifyClient(headers, defaultClientToken);
 
   if (
     tokenClient !== null &&
@@ -870,6 +917,7 @@ async function forwardModelRequest(
       protocol,
       headers,
       bodyBytes,
+      imageForm,
       capture,
       requestId,
       requestType,
@@ -897,6 +945,7 @@ interface AttemptParams {
   protocol: Protocol;
   headers: HeaderMapLike;
   bodyBytes: Buffer;
+  imageForm?: FormData;
   capture: LogCaptureConfig;
   requestId: string;
   requestType: string;
@@ -921,6 +970,7 @@ async function runAttempts(params: AttemptParams): Promise<void> {
     protocol,
     headers,
     bodyBytes,
+    imageForm,
     capture,
     requestId,
     requestType,
@@ -952,7 +1002,23 @@ async function runAttempts(params: AttemptParams): Promise<void> {
     if (!account || !channel) continue;
 
     const effectiveModel = candidate.upstream_model;
-    let routedBody = rewriteModel(normalizedBodyBytes, effectiveModel, protocol);
+    let routedBody = normalizedBodyBytes;
+    let routedContentType: string | null = null;
+    if (protocol !== "images") {
+      routedBody = rewriteModel(normalizedBodyBytes, effectiveModel, protocol);
+    } else if (imageForm && publicModel !== null && publicModel !== effectiveModel) {
+      // Re-encode only when the selected upstream uses a different model ID.
+      imageForm.set("model", effectiveModel);
+      const encoded = new Response(imageForm);
+      routedBody = Buffer.from(await encoded.arrayBuffer());
+      routedContentType = encoded.headers.get("content-type");
+      imageForm.set("model", publicModel);
+    } else if (!imageForm) {
+      const json = parseJson(normalizedBodyBytes);
+      if (isRecord(json) && json.model !== effectiveModel) {
+        routedBody = Buffer.from(JSON.stringify({ ...json, model: effectiveModel }));
+      }
+    }
     routedBody = ensureReasoningContentPassback(
       routedBody,
       effectiveModel,
@@ -970,7 +1036,7 @@ async function runAttempts(params: AttemptParams): Promise<void> {
     const baseUrl = overrideBase !== "" ? overrideBase : channelBaseUrl(channel, protocol);
     const originalUrl = path;
     const upstreamUrl =
-      openaiPathStripsV1(channel.id) && (protocol === "openai" || protocol === "responses")
+      openaiPathStripsV1(channel.id) && (protocol === "openai" || protocol === "responses" || protocol === "images")
         ? buildUpstreamUrlWithoutOpenAiV1(baseUrl, originalUrl)
         : buildUpstreamUrl(baseUrl, originalUrl, protocol);
     const timeoutSeconds =
@@ -983,6 +1049,7 @@ async function runAttempts(params: AttemptParams): Promise<void> {
       account.api_key,
       channelAuthStrategy(channel, protocol),
     );
+    if (routedContentType !== null) upstreamHeaders["content-type"] = routedContentType;
     const reqHeadersJson = captureHeaders(upstreamHeaders, capture, true);
     const reqBodyB64 = captureBody(routedBody, capture, true);
     const sendAt = Date.now();

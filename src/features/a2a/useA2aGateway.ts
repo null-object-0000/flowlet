@@ -8,26 +8,24 @@ import { errorMessage } from "../../shared/errors/AppError";
 const report = (error: unknown) => Toast.error(errorMessage(error));
 export function useA2aGateway() {
   const qc = useQueryClient();
+  const capabilities = useQuery({
+    queryKey: ["a2a", "capabilities"],
+    queryFn: a2aCommands.capabilities,
+  });
   const agents = useQuery({
     queryKey: ["a2a", "agents"],
     queryFn: a2aCommands.list,
   });
-  const keys = useQuery({
-    queryKey: ["a2a", "keys"],
-    queryFn: a2aCommands.keys,
-  });
   const [filter, setFilter] = useState<string>();
+  const [showOperations, setShowOperations] = useState(false);
   const calls = useQuery({
-    queryKey: ["a2a", "calls", filter],
-    queryFn: () => a2aCommands.calls(filter),
+    queryKey: ["a2a", "calls", filter, showOperations],
+    queryFn: () => a2aCommands.calls(filter, !showOperations),
     refetchInterval: 10000,
   });
   const [draft, setDraft] = useState<A2aAgentInput | null>(null);
   const [editing, setEditing] = useState(false);
   const [preview, setPreview] = useState<unknown>(null);
-  const [keyName, setKeyName] = useState("");
-  const [grants, setGrants] = useState<string[]>([]);
-  const [newToken, setNewToken] = useState("");
   const [selected, setSelected] = useState<A2aAgent | null>(null);
   const [message, setMessage] = useState("");
   const [contextId, setContextId] = useState("");
@@ -52,20 +50,6 @@ export function useA2aGateway() {
   });
   const remove = useMutation({
     mutationFn: a2aCommands.remove,
-    onSuccess: refresh,
-    onError: report,
-  });
-  const createKey = useMutation({
-    mutationFn: () => a2aCommands.createKey(keyName, grants),
-    onSuccess: async (value) => {
-      setNewToken(value.token);
-      setKeyName("");
-      await refresh();
-    },
-    onError: report,
-  });
-  const revoke = useMutation({
-    mutationFn: a2aCommands.revokeKey,
     onSuccess: refresh,
     onError: report,
   });
@@ -102,6 +86,24 @@ export function useA2aGateway() {
               role: "ROLE_USER",
               parts: [{ text: message }],
               ...(contextId ? { contextId } : {}),
+              ...(() => {
+                const task = (
+                  result as {
+                    body?: {
+                      result?: {
+                        task?: { id?: string; status?: { state?: string } };
+                      };
+                    };
+                  } | null
+                )?.body?.result?.task;
+                return task?.id === taskId &&
+                  [
+                    "TASK_STATE_INPUT_REQUIRED",
+                    "TASK_STATE_AUTH_REQUIRED",
+                  ].includes(task?.status?.state ?? "")
+                  ? { taskId }
+                  : {};
+              })(),
             },
           }
         : method === "ListTasks"
@@ -111,8 +113,10 @@ export function useA2aGateway() {
   });
 
   return {
+    showOperations,
+    setShowOperations,
+    capabilities,
     agents,
-    keys,
     filter,
     setFilter,
     calls,
@@ -122,12 +126,6 @@ export function useA2aGateway() {
     setEditing,
     preview,
     setPreview,
-    keyName,
-    setKeyName,
-    grants,
-    setGrants,
-    newToken,
-    setNewToken,
     selected,
     setSelected,
     message,
@@ -144,8 +142,6 @@ export function useA2aGateway() {
     save,
     inspect,
     remove,
-    createKey,
-    revoke,
     invoke,
     rpc,
   };

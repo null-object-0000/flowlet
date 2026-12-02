@@ -3,6 +3,9 @@ import {
   DEFAULT_EXPOSED_MODELS_BY_CHANNEL,
   FLOWLET_SUPPORTED_MODELS,
   canonicalModelId,
+  decisionModelIdsForChannel,
+  modelKindFor,
+  modelSupportsProtocol,
   modelsCnProviderIdForModel,
   officialChannelIdForModel,
   officialOwnerNameForModel,
@@ -10,8 +13,11 @@ import {
 
 describe("model identity catalog", () => {
   it("provides the complete supported-model whitelist without duplicates", () => {
-    expect(FLOWLET_SUPPORTED_MODELS).toHaveLength(29);
-    expect(new Set(FLOWLET_SUPPORTED_MODELS.map((model) => model.toLowerCase())).size).toBe(29);
+    expect(FLOWLET_SUPPORTED_MODELS).toHaveLength(43);
+    expect(new Set(FLOWLET_SUPPORTED_MODELS.map((model) => model.toLowerCase())).size).toBe(43);
+    expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.2-sol");
+    expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.2-astra");
+    expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.1-sol");
     expect(FLOWLET_SUPPORTED_MODELS).toContain("LongCat-2.0");
     expect(FLOWLET_SUPPORTED_MODELS).toContain("LongCat-2.5");
     expect(FLOWLET_SUPPORTED_MODELS).toContain("deepseek-v4-flash");
@@ -27,7 +33,28 @@ describe("model identity catalog", () => {
     expect(FLOWLET_SUPPORTED_MODELS).toContain("nemotron-3-ultra-550b-a55b");
   });
 
+  it.each([
+    "gpt-image-2.5-sunburst", "gpt-image-2.5-flare",
+    "gpt-image-2.6-sunburst", "gpt-image-2.6-flare",
+  ])("routes %s through Images API", (model) => {
+    expect(FLOWLET_SUPPORTED_MODELS).toContain(model);
+    expect(officialChannelIdForModel(model)).toBe("openai-api");
+    expect(modelKindFor(model)).toBe("image");
+    expect(modelSupportsProtocol(model, "images")).toBe(true);
+    expect(modelSupportsProtocol(model, "openai")).toBe(false);
+    expect(modelSupportsProtocol(model, "responses")).toBe(false);
+  });
+
   it("derives owner defaults and models-cn providers from the same identity", () => {
+    expect(DEFAULT_EXPOSED_MODELS_BY_CHANNEL["openai-api"]).toEqual([
+      "gpt-6.2-sol",
+      "gpt-6.2-astra",
+      "gpt-6.1-sol",
+      "gpt-6.1-terra",
+      "gpt-6-astra",
+      "gpt-6-sol",
+      "gpt-6-luna",
+    ]);
     expect(DEFAULT_EXPOSED_MODELS_BY_CHANNEL.longcat).toEqual(["LongCat-2.0", "LongCat-2.5"]);
     expect(officialChannelIdForModel("meituan/LONGCAT-2.5")).toBe("longcat");
     expect(modelsCnProviderIdForModel("LongCat-2.5")).toBe("longcat");
@@ -38,6 +65,7 @@ describe("model identity catalog", () => {
       "deepseek-v4-pro",
     ]);
     expect(DEFAULT_EXPOSED_MODELS_BY_CHANNEL.qwen).toEqual([
+      "qwen4-max",
       "qwen3.8-max",
       "qwen3.8-flash",
       "qwen3.7-max",
@@ -47,6 +75,7 @@ describe("model identity catalog", () => {
       "qwen3.6-flash",
     ]);
     expect(DEFAULT_EXPOSED_MODELS_BY_CHANNEL.zhipu).toEqual([
+      "glm-5.4",
       "glm-5.3",
       "glm-5.3-flash",
       "glm-5.2",
@@ -65,6 +94,39 @@ describe("model identity catalog", () => {
     expect(officialChannelIdForModel("stealth/ox-alpha")).toBe("openrouter");
     expect(officialChannelIdForModel("nvidia/nemotron-3.5-lightning:free")).toBe("openrouter");
     expect(officialOwnerNameForModel("nvidia/nemotron-3.5-lightning:free")).toBe("NVIDIA");
+  });
+
+  it.each([
+    ["gpt-6.2-sol", "openai", "openai-api", "openai"],
+    ["gpt-6.2-astra", "openai", "openai-api", "openai"],
+    ["hy4", "tencent", "hunyuan", "tencent-hunyuan"],
+    ["hy4-flash", "tencent", "hunyuan", "tencent-hunyuan"],
+    ["qwen4-max", "qwen", "qwen", "qwen-cn"],
+    ["kimi-k3.1-pro", "moonshotai", "kimi", "moonshot-cn"],
+  ])("recognizes %s as an independent model across upstream channels", (id, vendor, owner, provider) => {
+    expect(FLOWLET_SUPPORTED_MODELS).toContain(id);
+    expect(canonicalModelId(`${vendor}/${id.toUpperCase()}`)).toBe(id);
+    expect(officialChannelIdForModel(id)).toBe(owner);
+    expect(modelsCnProviderIdForModel(id)).toBe(provider);
+    expect(DEFAULT_EXPOSED_MODELS_BY_CHANNEL[owner]).toContain(id);
+    expect(canonicalModelId(`${id}-unknown`)).toBeNull();
+  });
+
+  it("keeps decision models out of the chat protocol pool", () => {
+    expect(modelKindFor("decision-model-preview")).toBe("decision");
+    expect(modelKindFor("qwen3.8-max")).toBe("chat");
+    expect(modelSupportsProtocol("decision-model-preview", "systemone")).toBe(true);
+    expect(modelSupportsProtocol("decision-model-preview", "openai")).toBe(false);
+    expect(modelSupportsProtocol("decision-model-preview", "anthropic")).toBe(false);
+    expect(modelSupportsProtocol("decision-model-preview", "responses")).toBe(false);
+    expect(modelSupportsProtocol("qwen3.8-max", "openai")).toBe(true);
+    expect(modelSupportsProtocol("qwen3.8-max", "systemone")).toBe(false);
+    // 目录外模型保持原有行为，不做额外收紧。
+    expect(modelSupportsProtocol("unknown/model", "systemone")).toBe(true);
+    expect(DEFAULT_EXPOSED_MODELS_BY_CHANNEL.qwen).not.toContain("decision-model-preview");
+    expect(decisionModelIdsForChannel("qwen")).toEqual(["decision-model-preview"]);
+    expect(decisionModelIdsForChannel("custom")).toEqual([]);
+    expect(decisionModelIdsForChannel("deepseek")).toEqual([]);
   });
 
   it("normalizes aliases while preserving the canonical display ID", () => {

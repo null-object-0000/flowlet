@@ -40,25 +40,25 @@ Flowlet 是一个面向 AI Agent 的本地桌面模型服务控制台。
 Flowlet 不以通用企业级 LLM 网关为核心定位。
 
 除桌面 Host，也支持独立 headless / Docker Host 与浏览器管理界面，部署步骤见
-`docs/docker.md`。服务端复用 Node Host 的存储、配置和渠道能力；管理 HTTP API 必须使用
+`docs/docker.md`。服务端复用 Node 核心的 Host 装配、存储和渠道能力；管理 HTTP API 必须使用
 显式命令白名单，并将管理凭据与模型调用凭据分开鉴权。Web Host 不提供本机 Agent 配置写入、
 桌面 WebView 抓取或本机 OAuth 能力；不能为了复用页面而开放任意桌面命令。
 
 
 内置渠道、模型目录和 Agent 的扩展声明统一登记在仓库根目录
-`plugin-registry.json`。注册表只声明受控贡献，具体能力由前端与 Node Host 的类型化实现提供；
+`plugin-registry.json`。注册表只声明受控贡献，具体适配器仍由前端与 Node/TS 受控代码实现；
 渠道贡献必须声明 `adapterId`，Agent 贡献必须声明 `environmentAdapterId`、
 `globalConfigAdapterId`、`sessionAdapterId`、`identityAdapterId`、`sessionTypes`（含
-`clientId`）与 `configCapabilities`；Node Host 的 Agent 元数据以
-`packages/flowlet-core/src/agent/registry.ts` 的 `AGENTS` 为统一 roster；全局配置入口位于
-`agent/adapters/index.ts`，环境探测位于 `agent/environment.ts`，会话解析位于 `agent/sessions/`，
-请求身份识别位于 `proxy/identity.ts`。新增 Agent 必须同步声明、对应实现及契约测试，
-禁止在各能力模块另建产品 roster 或静默回退；
+`clientId`）与 `configCapabilities`；四类 Agent 能力必须围绕同一 Agent 声明组合，禁止各 Adapter 模块另建互相漂移的 Agent roster；
+当前 Node 入口为 `packages/flowlet-core/src/agent/registry.ts`、`agent/adapters/index.ts`、
+`agent/sessions/` 与 `proxy/identity.ts`（后三者相对 `packages/flowlet-core/src/`）；新增适配器时必须同步
+注册表校验和对应编译期实现，禁止静默回退；
 不得通过插件清单引入任意脚本执行、动态库加载或绕过类型化边界的直接状态修改。
 
 修改结构化 Agent 全局配置写入逻辑时，必须使用真实上游初始文件 fixture 补充
 `inspect -> apply -> reapply -> disable optional capability -> restore` 生命周期契约，并在每一步重新
-解析输出格式；只验证写入原子性或字符串包含关系不算完成。
+解析输出格式；只验证写入原子性或字符串包含关系不算完成。真实上游 fixture 放在
+`packages/flowlet-core/test-fixtures/`，可选受管扩展源码放在 `resources/agent-plugins/`。
 
 当前不追求：
 
@@ -76,7 +76,8 @@ Flowlet 采用前端优先的桌面应用架构。
 
 ### 宿主形态（2026-11 起）
 
-桌面端使用 **Electron + Node/TS**；Android 保留 Tauri/Rust，共用前端领域契约：
+当前仅维护 **Electron + Node/TS 桌面宿主**和 **Web/Docker Host**，共用 React 前端与 HTTP 命令契约。
+Rust/Tauri、移动客户端及其构建/对拍链路已移除，不保留回滚实现：
 
 - **Electron 桌面宿主**（`packages/flowlet-desktop/`）：Electron main 在主进程内启动
   `packages/flowlet-core` 的 `startHost()`（Node Host：SQLite/代理/本机 HTTP 命令 API/
@@ -84,12 +85,8 @@ Flowlet 采用前端优先的桌面应用架构。
   （随机管理 token 由 preload 注入，不落盘）；平台能力（窗口/托盘/自启/凭据/抓取/电源/
   托管运行时）由 main 实现为 `DesktopHostBridge`，命令层只通过
   `ctx.desktop.host.invoke(channel, payload)` 调用，**禁止在命令层 import electron**；
-- **Tauri/Rust 宿主**（`src-tauri/`）：仅保留 Android 辅助端的 SQLite、S3 读取、LAN 客户端、远程权限 DTO 与扫码能力。
-  旧桌面命令、窗口/托盘/抓取、代理、Agent Adapter、Rust headless/凭据 CLI 源码与对应依赖均已移除。
-  Cargo 默认 feature 为 `mobile`；宿主单测使用 `--no-default-features`。
-  保留完整旧数据库 schema/migration 以兼容已安装手机，不得借裁剪删除用户表或重建数据库。
-  根 `tauri` 脚本仍供 Android Gradle 回调使用，不得作为无用桌面入口删除。
-  共享资源统一位于根目录 `resources/`，测试 fixture 位于 `tests/fixtures/`，Electron 构建与必跑测试不得依赖 `src-tauri/`；
+- **跨桌面同步**：必须保留设备身份、S3/LAN 同步、版本化设备快照及加密账号工作区；
+  不得因删除旧宿主而改变这些同步契约或丢弃现有 SQLite 数据。
 - **Web/Docker Host**（`packages/flowlet-core`）：生产管理台，命令面使用显式 Web 白名单（含 A2A 管理命令）；
   桌面命令在 `packages/flowlet-core/src/desktop/` 注册，仅在 `ctx.desktop` 存在时生效，
   Web Host 行为不变。
@@ -99,10 +96,10 @@ Flowlet 采用前端优先的桌面应用架构。
   之外一律不可用）；远程凭据只允许留在 Electron 主进程（token 用 safeStorage 加密存储，
   OIDC 会话 Cookie 放在独立分区），渲染进程与页面不得直接持有远程凭据。
 
-桌面命令兼容性用 `node scripts/desktop-command-parity.mjs --check` 追踪
-（`tests/contracts/desktop-commands.json` 中冻结的 154 条旧命令 ↔ Web Host + desktop 注册表）。
-新增命令在 Node/TS 类型化边界登记；既有命令名、camelCase 参数与返回字段风格保持兼容。
-新增命令无需同步已退役的 Rust 桌面注册表；Android 命令仍按其独立契约维护。
+命令静态契约用 `npm run node:commands`（`scripts/check-command-contract.mjs`）检查前端字面量
+命令、Node 注册与 Web 权限白名单的一致性。它**不验证参数、返回结构、动态调用或行为覆盖率**，
+不得称为“行为 100% 对齐”。命令名、camelCase 入参和既有返回字段风格须保持兼容，行为须另跑
+Node 测试、`npm run node:e2e` 与适用的 Electron 冒烟。
 
 ### React 前端负责
 
@@ -115,17 +112,14 @@ Flowlet 采用前端优先的桌面应用架构。
 - 通知、提示和用户反馈；
 - 组合多个后端 command 完成完整业务流程。
 
-### Node Host 底层负责
-
-当前桌面与 Web Host 使用 Node/TS；以下代理、渠道和本机 Agent 职责均由 Node Host 实现。
-Android Rust 仅管理同步缓存、同步读取、系统凭据和扫码，不提供本地模型服务或 Agent 接入。
+### Node/TS 核心与 Electron 宿主负责
 
 - 本地代理服务；
 - HTTP 请求转发；
 - 本地端口监听；
 - SQLite 持久化；
-- 文件系统等底层能力；窗口、托盘与系统能力由 Electron main 经 `DesktopHostBridge` 提供；
-- 类型化 Host command（Web 白名单 / 桌面命令超集）；
+- 文件系统和系统托盘能力；
+- HTTP command 注册、权限校验与结构化错误；
 - 配置读写；
 - 请求日志；
 - 模型同步和余额查询等底层能力；
@@ -133,19 +127,19 @@ Android Rust 仅管理同步缓存、同步读取、系统凭据和扫码，不�
 
 ### 默认决策原则
 
-当一个能力既可以在前端编排，也可以在 Node Host 中做业务判断时：
+当一个能力既可以在前端编排，也可以在 Node/TS 核心中做业务判断时：
 
 1. 优先把业务流程和产品判断放在前端；
-2. Node Host 提供细粒度、稳定、可复用、可测试的底层 command；
-3. 不要因为“后端更稳”就把所有产品逻辑下沉到 Node Host；
-4. 只有涉及并发安全、数据一致性、安全边界、系统生命周期或必须由底层保证的约束时，才下沉到 Node Host。
+2. Node/TS 核心提供细粒度、稳定、可复用、可测试的底层 command；
+3. 不要因为“后端更稳”就把所有产品逻辑下沉到 Node/TS 核心；
+4. 只有涉及并发安全、数据一致性、安全边界、系统生命周期或必须由底层保证的约束时，才下沉到 Node/TS 核心。
 
 示例：
 
 - 应用初始化后是否自动调用 `start_proxy`：由前端决定；
-- `start_proxy` 是否幂等、端口是否可监听：由 Node Host 保证；
+- `start_proxy` 是否幂等、端口是否可监听：由 Node/TS 核心保证；
 - 概览页展示“启动服务”还是“重启服务”：由前端决定；
-- 代理真实运行状态：由 Node Host 返回。
+- 代理真实运行状态：由 Node/TS 核心返回。
 
 ---
 
@@ -162,7 +156,7 @@ Android Rust 仅管理同步缓存、同步读取、系统凭据和扫码，不�
 - 账号和模型只决定代理当前是否有可用模型，不决定代理能否运行；
 - 自动启动失败后不得无限循环重试；
 - React StrictMode 下不得重复触发代理启动；
-- Node Host 的 `start_proxy` 必须保持幂等；
+- Node/TS 核心的 `start_proxy` 必须保持幂等；
 - 概览页不常驻展示停止按钮；
 - 代理运行中展示“重启服务”；
 - 代理未运行展示“启动服务”；
@@ -226,6 +220,8 @@ Flowlet 当前支持：
 * OpenAI-compatible
 * Anthropic-compatible
 * OpenAI Responses API（仅无状态透传）
+* OpenAI Images API（`images`，生图和改图 POST 透传，复用 OpenAI Base URL 与鉴权）
+* TypeSafe System One（`systemone`，仅结构化决策模型的无状态 POST 透传）
 
 默认原则：
 
@@ -242,20 +238,20 @@ Flowlet 当前支持：
   的 data 行原样透传。新增/删除该行为须同步 `docs/deepseek-harness-integration.md`；
 * DeepSeek 推理上游强制 thinking 会话的 assistant 消息回传 `reasoning_content`（缺失即
   400）。部分客户端（如 DSH/pi-ai）只在识别到 `api.deepseek.com` 类端点时才自动补该字段，
-  经本地端点转发时识别不到。`proxy/http.ts::ensureReasoningContentPassback` 在转发到 DeepSeek 推理模型
+  经本地端点转发时识别不到。`ensureReasoningContentPassback` 在转发到 DeepSeek 推理模型
   前为缺失该字段的 assistant 消息补空串（仅追加、不改写已有值），是「不随意改写请求结构」
-  的受控例外：按上游模型（canonical_model_key 归一后的 DeepSeek 推理模型）门控，仅对
+  的受控例外：按上游模型（目录规范 key 归一后的 DeepSeek 推理模型）门控，仅对
   OpenAI chat/completions 生效，其余请求与协议原样透传；新增/删除该行为须同步本说明与
   `docs/deepseek-harness-integration.md`；
 * DeepSeek 官方 Anthropic Messages 端点在 thinking 模式下要求当前用户轮内每条 assistant
   消息都回传 `thinking` 内容块（缺失即 400：`The content[].thinking in the thinking mode
   must be passed back to the API.`）。同一规范模型的候选池可能横跨返回/校验行为不同的中转
   渠道，Anthropic Files API 的账号绑定又会在会话中途把请求 pin 到 DeepSeek 官方账号，历史
-  里会出现由中转生成、缺失 thinking 块的 assistant 消息。`proxy/http.ts::ensureAnthropicThinkingPassback`
+  里会出现由中转生成、缺失 thinking 块的 assistant 消息。`ensureAnthropicThinkingPassback`
   在转发到 DeepSeek 推理模型前，为当前用户轮（最后一条含 `text` 块的 user 消息之后）内缺失
   thinking 块的 assistant 消息补空 thinking 块：插在内容数组最前，仅追加、不改写已有块与
   signature，已完成轮次不动。这是「不随意改写请求结构」的受控例外：按上游模型
-  （canonical_model_key 归一后的 DeepSeek 推理模型）门控，仅对 Anthropic Messages 生效，
+  （目录规范 key 归一后的 DeepSeek 推理模型）门控，仅对 Anthropic Messages 生效，
   其余请求与协议原样透传；新增/删除该行为须同步本说明与
   `docs/deepseek-harness-integration.md`；
 * Responses 回放兼容：客户端（DSH/pi-ai 等）会把上游返回的 `reasoning` / `message` item
@@ -263,7 +259,7 @@ Flowlet 当前支持：
   校验严格的上游直接返回 400：`The parameter `input.status` specified in the request are
   not valid: unknown status: .`。同一规范模型的候选池可能横跨不同上游，A 家吐出的 item 会被
   回放到 B 家；历史里一旦混入坏 item，客户端后续每一轮都会被拒（重试无效）。
-  Node Host `proxy/http.ts::normalizeResponsesInputItems`
+  Node Host `normalizeResponsesInputItems`
   在转发前把 `input[*].status` 的非法值归一为 `"completed"`，并清掉
   `encrypted_content: null`；合法 status、`input` 为字符串、非 Responses 协议一律原样透传，
   无修改时不重序列化（字节级透传）。这是「不随意改写请求结构」
@@ -274,7 +270,7 @@ Flowlet 当前支持：
   上游端点从渠道 OpenAI Base URL 派生、复用 OpenAI 鉴权；
 * Anthropic Files API（`<渠道 anthropic Base URL>/v1/files` 的 upload / list / retrieve / delete）
   无 `model` 字段、无法参与模型路由，按渠道能力标志 `supports_files_api` **绑定到单一账号**
-  （Node Host `proxy/routing.ts` 的 Files 账号选择，按 `(渠道 id, 优先级, 创建时间, 账号 id)` 全序取第一个可用账号）
+  （`packages/flowlet-core/src/proxy/routing.ts` 的 Files 账号选择，按 `(渠道 id, 优先级, 创建时间, 账号 id)` 全序取第一个可用账号）
   转发；`/messages` 请求带 `anthropic-beta: files-api-*` 时把候选收窄到同一账号
   （`route_reason` 记 `files_api_pinned`／`files_api_pin_missed`），因为 file id 只在上传它的
   那把 API Key 上有效。这是「无模型请求也能被代理」的受控例外：上游 status / headers / body
@@ -335,19 +331,27 @@ Channel
 Flowlet 支持的模型（全局白名单，不按渠道区分）：
 
 ```text
+- gpt-6.2-sol
+- gpt-6.2-astra
 - gpt-6.1-sol
 - gpt-6.1-terra
 - gpt-6-astra
 - gpt-6-sol
 - gpt-6-luna
+- gpt-image-2.5-sunburst
+- gpt-image-2.5-flare
+- gpt-image-2.6-sunburst
+- gpt-image-2.6-flare
 - LongCat-2.0
 - LongCat-2.5
 - deepseek-v4-flash
 - deepseek-v4.1-flash
 - deepseek-v4-flash-vision-exp
 - deepseek-v4-pro
+- kimi-k3.1-pro
 - kimi-k3
 - kimi-k2.7-code
+- qwen4-max
 - qwen3.8-max
 - qwen3.8-flash
 - qwen3.7-max
@@ -355,11 +359,17 @@ Flowlet 支持的模型（全局白名单，不按渠道区分）：
 - qwen3.7-flash
 - qwen3.6-plus
 - qwen3.6-flash
+- doubao-seed-2.1-lite
+- glm-5.4
 - glm-5.3
 - glm-5.3-flash
 - glm-5.2
 - glm-4.7
 - glm-4.5-air
+- decision-model-preview
+- decision-model
+- hy4
+- hy4-flash
 - ox-alpha
 - nemotron-3.5-lightning
 - nemotron-3-super-120b-a12b
@@ -367,13 +377,13 @@ Flowlet 支持的模型（全局白名单，不按渠道区分）：
 ```
 
 这是 Flowlet **总共支持哪些模型**，单一事实源为仓库根目录 `model-catalog.json`；
-前端 `FLOWLET_SUPPORTED_MODELS` 与 Node Host 模型目录均读取该目录，
+前端 `FLOWLET_SUPPORTED_MODELS` 与 Node `catalog/index.ts` 的 `supportedModels()` 均读取该目录，
 不是按渠道切分的列表。
 任意渠道账号只要底层 `/models` 返回了其中的模型，就可勾选开放——**不再按渠道区分**。
 
 一个账号开放哪些模型由**用户显式选择**，流程为：
 
-1. 用户在账号编辑器里点「拉取模型列表」→ 调底层 `/models`（Host command
+1. 用户在账号编辑器里点「拉取模型列表」→ 调底层 `/models`（Node command
    `fetch_channel_models`，用连接参数拉取，不依赖账号是否已保存）；
 2. 编辑器展示 `/models` 返回的**全量**上游模型，白名单之外的模型展示但**禁用勾选**；
 3. 用户勾选要开放的上游模型资源 → 将 `/models` 返回的原始 ID 保存到
@@ -399,8 +409,8 @@ Flowlet 支持的模型（全局白名单，不按渠道区分）：
   允许回退命中同规范模型的首个上游 ID。
 
 `channel_accounts.synced_models` 是候选池缓存和最近一次 `/models` 的来源凭据：
-记录最近一次拉取结果，既供编辑器预填，也参与已配置账号的路由生成校验。合并逻辑位于 Node Host
-`packages/flowlet-core/src/config/index.ts::mergeDefaultRoutes` 与前端 `mergeDefaultRoutes`（只追加缺失路由，
+记录最近一次拉取结果，既供编辑器预填，也参与已配置账号的路由生成校验。合并逻辑位于 `packages/flowlet-core/src/config/index.ts` 的
+`mergeDefaultRoutes` 与前端 `mergeDefaultRoutes`（只追加缺失路由，
 不覆盖用户已有状态；删除动作由前端 `reconcileAccountRoutes` 在保存时执行）。
 
 Qwen 是单渠道双资源模式：渠道级端点为按量付费地址；
@@ -414,7 +424,7 @@ DeepSeek 等其它模型，这些模型同样受全局白名单约束（在即�
 快照或别名。它们可能是独立计费、独立额度或不同有效期的上游资源；例如千问端点可同时
 返回 `deepseek-v4-flash` 与 `deepseek-v4-flash-0731`，或返回 `deepseek-v4-pro-0813`
 （即 DeepSeek 官方 `deepseek-v4-pro` 的日期快照），两者必须允许分别选择和路由。
-Flowlet 在 `model-catalog.json` 维护「上游变体 → 规范模型 ID」映射，前端和 Node Host
+Flowlet 在 `model-catalog.json` 维护「上游变体 → 规范模型 ID」映射，前端和 Node
 读取同一目录，不得重新引入两份别名表。变体按规范 ID 命中白名单、参与用量合并与
 品牌/基准价格解析；编辑器勾选、`synced_models`、`exposed_models` 与路由的
 `upstream_model` 均保留 `/models` 返回的上游原名，路由 `virtual_model_id` 使用规范 ID。
@@ -422,10 +432,10 @@ Flowlet 在 `model-catalog.json` 维护「上游变体 → 规范模型 ID」映
 降级的 Route Candidate；`/models` 对外仍只返回一次规范模型 ID。
 
 同一份映射也用于**入站**：代理在路由前把客户端请求里的模型名按该目录归一
-（Node Host `catalog/index.ts::routingModelId`，复用规范模型目录的别名 + 厂商前缀 + 大小写查表，
+（Node `catalog/index.ts` 的 `routingModelId`，复用 `find` 的别名 + 厂商前缀 + 大小写查表，
 未登记的名字原样透传），因此客户端可以直接用厂商官方 API 名或别名发请求
 （如 DSH 原生 DeepSeek Provider 固定发 `deepseek-flash`）。归一必须发生在路由匹配之前
-（`packages/flowlet-core/src/proxy/forward.ts`），`routing.ts::matchCandidates` 只做精确匹配、不解析别名；日志里 `public_model` 保留
+（`packages/flowlet-core/src/proxy/forward.ts`），候选匹配只做精确匹配、不解析别名；日志里 `public_model` 保留
 客户端原始名、`virtual_model` 记录归一后的规范 ID。别名是目录里**明确、可审计**的登记项，
 不得借此引入跨厂商的模糊身份映射（见 `docs/competitor-analysis.md`）。
 日期快照变体（如 `deepseek-v4-flash-0731`）归一后与规范模型共享同一候选池，客户端指定
@@ -435,7 +445,7 @@ Flowlet 在 `model-catalog.json` 维护「上游变体 → 规范模型 ID」映
 V4.1 Flash 的官方 API 名是 `deepseek-flash`，目录以该名收录，而白名单规范 ID 是
 `deepseek-v4.1-flash`（`deepseek-flash` 登记为其别名）。因此规格、能力与基准价格的目录
 查找必须按规范 ID **双侧归一**后匹配，不得只做字符串相等：前端 `findModelInCatalog`、
-Node Host `proxy/catalog.ts::findModelsCnModel` 与 `storage/usage.ts::estimateCostAt` 均已按此实现；新增目录查找入口
+Node `catalog/index.ts` 的目录查找与 `storage/prices.ts` 的费用匹配也必须保持该语义；新增目录查找入口
 时必须保持一致，否则会出现「模型明明在模型目录里，界面却显示暂无可用模型规格」或费用
 估算缺失。
 
@@ -471,7 +481,7 @@ Node Host `proxy/catalog.ts::findModelsCnModel` 与 `storage/usage.ts::estimateC
 
 * 顶部 service-strip 完整展示代理状态、今日 Token、客户端接入和 Client Token；
 * 主体仍展示渠道账号、开放模型和 AI Agent 接入三个模块；
-* 渠道账号模块在空状态中展示简短引导，以及 ChatGPT API、LongCat、DeepSeek、Kimi、Qwen、Z.AI 和 OpenRouter 添加入口；
+* 渠道账号模块在空状态中展示简短引导，以及 ChatGPT API、LongCat、DeepSeek、Kimi、Qwen、Z.AI、腾讯混元和 OpenRouter 添加入口；
 * 开放模型模块展示与当前配置相符的空状态，引导用户添加账号并明确选择开放模型；
 * AI Agent 接入保持可用，允许用户提前查看或写入客户端配置；
 * 不展示独立的“开始接入”页面或大段三步说明。
@@ -502,12 +512,24 @@ Client Token 与渠道 API Key 不同，可以在客户端访问信息中展示�
 
 ## 8. Agent 接入方向
 
-### 通用 A2A 网关
+### 通用 Agent 网关（A2A / ACP）
 
-Node Host 支持登记外部 A2A v1 JSON-RPC/SSE Agent，入口为左侧「工作台 → A2A 网关」，会话管理页保留快捷入口。
+Node Host 支持登记外部 A2A v1 JSON-RPC/SSE Agent 或宿主上的 ACP v1 stdio 程序，入口为左侧「工作台 → Agent 网关」，会话管理页保留快捷入口。
+用户维护 Agent 的原生接入配置；Flowlet 提供 A2A 入口与 `flowlet acp` 客户端桥接配置。
+ACP 的 A2A 入口复用固定版本官方 a2a-go/a2aacp 执行器；原生 ACP 会话与客户端桥复用官方 ACP TypeScript SDK，
+仅透传上游真实模型与 thought_level 配置选项和切换，不开放权限模式修改。
+原生 ACP 生命周期按上游声明开放 list/load/resume/close/delete；持久会话可在 Host 重启后交回上游恢复，禁止自动重发业务请求。A2A Artifact 作为普通消息展示，不伪造工具调用；
+只在共同能力内适配，不把模型协议转换、任意插件执行或 N×N 协议转换纳入范围。
+ACP 程序只在 Electron 本机 Host 或显式启用 `FLOWLET_ENABLE_ACP=1` 的 Web/Docker Host
+运行，不在 Electron client gateway 本机运行。个人认证仅转发上游声明的 agent authMethods/authenticate/logout 与经用户同意的 URL elicitation；
+认证型上游按私有客户端上下文隔离进程，封装必须自行验证用户并隔离票据与会话，不得将上下文当成已验证身份。
+认证过程不捕获正文和上游错误详情，不透传终端登录指令或用表单收集凭据。
+ACP 文件/终端/MCP 能力不对客户端开放，权限询问
+必须等待用户回复，禁止默认批准。运行环境的内存任务空间与生命周期边界见 `docs/acp-bridge.md`。
 外部 A2A Agent 与下述本机客户端 Adapter、模型目录和渠道路由独立；登记外部 Agent 不应
-新增内置 Adapter 或修改 `plugin-registry.json`。专用调用密钥与管理凭据、模型 Client Token
-分开；任务、会话 ID 和消息透传，不自动重试任务。第三方的登录、换票、业务 API 或特殊
+新增内置 Adapter 或修改 `plugin-registry.json`。Agent 调用统一复用模型 Client Token，
+与管理凭据分开；旧专用调用密钥仅保留兼容。任务、会话 ID 和消息透传，不自动重试任务。
+第三方的登录、换票、业务 API 或特殊
 响应解析必须留在它自己的封装服务中，禁止按域名或 Agent 名称把专属逻辑写入 Flowlet。
 首版范围、共享上游身份边界、存储与验证契约见 `docs/a2a-gateway.md`。
 
@@ -554,7 +576,7 @@ Agent 默认只做非侵入接入，禁止照搬已有 Agent 的特殊扩展路�
 
 Agent 接入必须让用户在接入抽屉中显式选择默认模型：Claude Code 可分别选择主模型与快速模型
 （快速模型缺省等于主模型），其余 Agent 选择一个主模型；模型必须是当前 Agent 协议下已开放的
-规范模型 ID。未选择时由 Host command 按模型 id 字典序取第一个可用模型；没有可用模型时禁用
+规范模型 ID。未选择时由 Node command 按模型 id 字典序取第一个可用模型；没有可用模型时禁用
 一键接入并提示先开放模型。不得再写入聚合模型或虚拟模型别名。
 
 ### 客户端归属标记头
@@ -565,13 +587,13 @@ Agent 接入必须让用户在接入抽屉中显式选择默认模型：Claude C
 注入 `x-flowlet-client: <agent_id>`（Pi 写在 `models.json` 的 `providers.flowlet.headers`），
 使 Flowlet 接管后即可识别。该头仅用于归属，不参与鉴权或路由；Flowlet 在识别后、
 转发上游前会将其剥离（见 `packages/flowlet-core/src/proxy/http.ts` 的 `applyRequestHeaders`），不向上游泄露。
-新增此类 Agent 时，需同步在 Node Host `proxy/identity.ts` 中登记客户端标记、UA 规则与
-展示名，并在一键写入与手动配置片段中同时注入该头。
+新增此类 Agent 时，需同步在 `packages/flowlet-core/src/proxy/identity.ts` 登记
+归属和展示名，并在一键写入与手动配置片段中同时注入该头。
 
 **历史修复路径**：客户端归属在捕获时一次性落库（`client_id` / `client_name`），`ua_rules`
-修改只影响新请求。对于历史日志中 `client_id IS NULL` 的记录，Node Host `storage/repair-sessions.ts` 的
-`repairAgentSessions` 会按最新 `ua_rules` 重识别（通过 `proxy/identity.ts` 的
-`identifyClientFromJson` 复用实时识别逻辑），已有归属的记录不会被覆盖。用户在
+修改只影响新请求。对于历史日志中 `client_id IS NULL` 的记录，
+`packages/flowlet-core/src/storage/repair-sessions.ts` 复用 `proxy/identity.ts` 的识别逻辑；
+已有归属的记录不得被覆盖。用户在
 “设置 → 维护 → 数据完整性检查”点击”开始检查”即可触发修复。
 
 ### OpenCode / Pi 输入模态声明（已移除）
@@ -597,14 +619,14 @@ Claude Code（`x-claude-code-session-id`）那样直接读取。对这类 Agent�
 
 代理侧由 Pi 的独立 Identity Adapter 以 `x-flowlet-client: pi` 为门控读取
 `x-flowlet-session`；实时请求和历史日志修复复用同一套 Identity Adapter。识别后、转发
-上游前在 `proxy/http.ts::applyRequestHeaders` 将其与 `x-flowlet-client` 一并剥离，不向上游泄露。
+上游前在 `applyRequestHeaders` 将其与 `x-flowlet-client` 一并剥离，不向上游泄露。
 注入的 session UUID 与 Pi 原生会话文件头行的 `id` 是同一个值，因此
-Node Host `agent/sessions/native.ts` 的会话目录合并 能按 `(agent_type, session_id)` 把经过 Flowlet 的观测会话
+原生会话目录合并能按 `(agent_type, session_id)` 把经过 Flowlet 的观测会话
 与 Pi 原生会话精确合并。
 
-新增此类 Agent 时，在 Node Host `proxy/identity.ts` 的统一识别入口维护 UA 规则和 Session Header
-提取逻辑；实时请求与历史修复复用同一实现，不得在 `proxy/index.ts` 或 `proxy/forward.ts`
-中增加独立的 Agent 身份识别分支。`proxy/http.ts::applyRequestHeaders` 仅负责统一剥离 Flowlet 保留头；一键写入与手动配置片段
+新增此类 Agent 时，需在独立 `AgentIdentityAdapter` 中声明 UA 客户端归属规则和 Session Header
+提取逻辑；实时请求与历史修复统一经过 Identity Adapter registry，不得在代理主流程继续增加
+Agent ID 分支。`applyRequestHeaders` 仅负责统一剥离 Flowlet 保留头；一键写入与手动配置片段
 需保持一致。
 
 DeepSeek Harness 使用其强制携带的 `deepseek-harness/` User-Agent 识别来源，不注入
@@ -633,7 +655,7 @@ base-bundle DSH Profile 的 `cordis.patch.yml` 部署受管 `deepseek-harness-mc
 服务器一个 `- insert:` 的 `@deepseek-ai/dsh-mcp-client` 插件实例（stdio 或 streamable-http），
 把 MCP 工具注册为 `mcp__<serverName>__<工具名>`；增删改整块重写、随 Profile 配置一同备份和恢复，
 不写入插件文件、不修改 DSH npm 包。受管模型 `McpServerSpec`（id / serverName / transport /
-command / args / env / cwd / url / headers，camelCase）在 Node Host 与前端同步；写入端执行与 DSH
+command / args / env / cwd / url / headers，camelCase）在 Node 与前端同步；写入端执行与 DSH
 一致的校验（serverName `[A-Za-z0-9_-]{1,32}` 且唯一、stdio 必须有 command、http 必须有 url），
 先校验后落盘。配置修改由 DSH 热替换生效（断开 + 重连），无需重启；关闭移除受管块，inspect 从
 受管块按 id 跨 Profile 合并回读当前列表。管理界面位于接入抽屉的独立「MCP 服务器」Tab
@@ -654,7 +676,7 @@ Codex 与 Claude Code、OpenCode、Pi 同为标准一等 Agent（`AgentKind = "c
 防止 Codex 携带 `store`/`previous_response_id` 破坏多账号路由；Client Token 写入
 `auth.json` 的 `OPENAI_API_KEY`（不动系统环境变量，备份/恢复保留原有登录态字段）。
 聚合模型已移除：接入抽屉要求用户为 Codex 显式选择一个当前 `responses` 协议下已开放的
-规范模型作为 `model`；未传模型时 Host command 按模型 id 字典序取第一个可用模型。
+规范模型作为 `model`；未传模型时 Node command 按模型 id 字典序取第一个可用模型。
 Codex 使用自定义模型、不在内置目录中，必须额外声明模型元数据（上下文窗口、推理档位）：
 一键写入会**按所选模型动态生成**单条目 `~/.codex/model-catalog.flowlet.json`——
 `context_window` / `max_context_window` 取 `models-cn.json` 的 `limits.contextTokens`，
@@ -670,12 +692,13 @@ Codex 使用自定义模型、不在内置目录中，必须额外声明模型�
 目录文件。模型目录是 Codex 启动时 serde 反序列化的必填字段集合，缺 `shell_type` 等字段会
 直接报错（`missing field ...`）；推理档位只使用 `none` / `minimal` / `low` / `medium` /
 `high` / `xhigh`，不使用 `max` / `ultra`（后者需 Codex ≥ 0.144）。字段清单见
-`docs/config.md` 第 10 节，`packages/flowlet-core/src/agent/models.ts` 有对应回归测试。
+`docs/config.md` 第 10 节；实现位于 `packages/flowlet-core/src/agent/models-cn.ts`
+和 `agent/adapters/codex.ts`，回归见桌面 Agent 生命周期测试。
 Codex 的 User-Agent（`codex_cli_rs/`）可区分，归属走 UA 规则（config.json 默认集 +
 内置兜底规则），不需要 `x-flowlet-client` 标记头。
 
 Codex 账号观测（订阅用量、套餐、Credits、重置机会、授权/刷新）承载于概览页
-渠道账号卡片：Codex 账号由 Node Host自动发现与同步，作为伪 `ChannelAccount` 插入
+渠道账号卡片：Codex 账号由 Node 桌面命令端自动发现与同步，作为伪 `ChannelAccount` 插入
 渠道账号列表（不参与路由、不开放编辑、`priority: -1000` 排底），
 伪账号行点击打开详情抽屉（`CodexAccountSideSheet`）：凭据只读展示，
 支持刷新用量、重新授权与删除。删除（`delete_codex_account`）只移除 Flowlet
@@ -726,8 +749,7 @@ Flowlet 已完成前端目录正式化：`src/` 是唯一正式前端，使用 R
 * 页面组件不要无限膨胀；
 * 复杂状态和动作优先抽成 Hook；
 * 后端数据由领域 command 与 TanStack Query 读取，mutation 成功后只失效受影响的 query，不恢复全局 `refreshAll`；
-* 页面和组件不得直接拼写 Host command 名称，必须通过 `src/domains` 到 `src/platform` 的类型化边界调用；
-  `src/platform/tauri/client.ts` 是沿用名称的统一命令入口，Electron/Web 经 HTTP，Android 经 Tauri IPC；
+* 页面和组件不得直接拼写 Host command 名称，必须通过 `src/domains` 到 `src/platform/host` 的类型化边界调用；
 * 页面负责展示与有限交互；
 * 不要在 render 期间触发 Host command；
 * React Effect 必须考虑 StrictMode 重复执行；
@@ -759,18 +781,18 @@ src/
   ├── pages/        # 路由页面和页面状态组合
   ├── features/     # 用户动作与业务编排
   ├── domains/      # 领域类型、command、query、mutation
-  ├── platform/     # Electron / Web / Android 传输与平台边界
+  ├── platform/     # Node HTTP / Electron / Web 运行平台边界
   ├── shared/       # 无业务含义的共享 UI 与工具
   └── styles/       # reset 与 Design Tokens
 ```
 
 ---
 
-## 11. Host 底层开发原则
+## 11. Node/TS 与 Electron 开发原则
 
 * Host command 应保持职责单一；
-* command 返回明确的 `Result<T, String>` 或结构化错误；
-* 不要在 Node Host 中重复前端页面状态逻辑；
+* command 返回明确的类型化结果或结构化错误；
+* 不要在 Node/TS 核心中重复前端页面状态逻辑；
 * 代理共享配置必须支持运行时读取最新值；
 * 启动、停止操作必须具备并发安全性；
 * `start_proxy` 必须幂等；
@@ -778,7 +800,7 @@ src/
 * 请求路由必须校验账号启用状态和 API Key；
 * 不得因为无账号或无模型而阻止代理监听；
 * 不得因单次请求失败导致代理进程退出；
-* 新增代理行为应补充 Node Host 测试；移动同步变化补充 Rust 测试。
+* 新增代理行为应补充 Node mock / 契约测试；不得依赖真实密钥或付费上游。
 
 ---
 
@@ -789,7 +811,7 @@ src/
 1. 先检查当前分支最新代码；
 2. 不要根据旧对话或旧文件结构直接猜测；
 3. 找到真实调用链；
-4. 确认前端、Host command、代理核心和存储之间的职责；
+4. 确认前端、HTTP command、代理核心、Electron bridge 和存储之间的职责；
 5. 评估是否会影响热更新、日志、托盘和便携模式。
 
 涉及代理时重点检查：
@@ -798,14 +820,20 @@ src/
 * `src/features/proxy-lifecycle/useProxyAutoStart.ts`
 * `src/features/proxy-lifecycle/useProxyActions.ts`
 * `src/domains/proxy/commands.ts`
-* `src/features/proxy-lifecycle/ProxyStatusCard.tsx`
 * `src/pages/overview/OverviewPage.tsx`
-* `src/platform/tauri/client.ts`
-* `packages/flowlet-desktop/src/main.ts`
+* `src/platform/host/client.ts`
+* `packages/flowlet-core/src/index.ts`
+* `packages/flowlet-core/src/web/commands.ts`
+* `packages/flowlet-core/src/web/permissions.ts`
 * `packages/flowlet-core/src/desktop/commands.ts`
 * `packages/flowlet-core/src/proxy/index.ts`
+* `packages/flowlet-core/src/proxy/forward.ts`
 * `packages/flowlet-core/src/proxy/http.ts`
 * `packages/flowlet-core/src/proxy/routing.ts`
+* `packages/flowlet-desktop/src/main.ts`
+
+命令走 HTTP；窗口、文件对话框与固定事件订阅走受控 Electron preload bridge。
+禁止向渲染进程暴露任意 IPC、任意宿主 channel、Node 文件系统或远程管理凭据。
 
 文件结构可能变化，以当前代码为准。
 
@@ -823,9 +851,9 @@ src/
 
    * 前端 typecheck；
    * 前端 build；
-   * Node Host / Electron typecheck 与受影响的 Node 测试；
-   * Android Rust 变更才运行 `cargo check --manifest-path src-tauri/Cargo.toml --no-default-features --locked`
-     与移动核心 Rust tests，必要时 `npm run tauri:android:build`；
+   * `npm run node:typecheck`、`npm run desktop:typecheck`；
+   * `npm run node:commands`（仅静态注册检查）；
+   * 相关 Node tests / `npm run node:e2e` / Electron 冒烟；
 6. 不得在未实际运行检查时声称全部通过；
 7. 如有失败，列出真实错误和未完成项；
 8. 不要为了通过检查删除有效测试或关闭类型检查。
@@ -849,7 +877,7 @@ src/
 
 新增渠道或扩展渠道协议、余额、模型同步等能力前，**必须先阅读并按
 `docs/channel-integration.md` 执行**。该文档以 LongCat、DeepSeek、Kimi 为参照，
-覆盖官方能力核实、配置默认值、SQLite 升级迁移、Host command、前端账号流程、
+覆盖官方能力核实、配置默认值、SQLite 升级迁移、Node command、前端账号流程、
 默认路由、品牌图标和回归测试。
 
 不得只修改 `config.json` 或只让渠道出现在前端。必须验证从旧 SQLite 升级后，
@@ -862,25 +890,31 @@ src/
 1. 字段新增 / 修改 / 删除时，更新 `docs/config.md` 对应章节的字段表和行为说明；
 2. 新增渠道时，按 `docs/config.md` 第 8 节的步骤操作；
 3. 若运行时行为（热更新 / 需重启）发生变化，同步更新第 7 节；
-4. 若Node Host 配置结构（`packages/flowlet-core/src/config/index.ts`）发生变化，同步更新第 9 节；
-5. **默认值同步**：修改 `channels_config.default_exposed_models` 时，必须同步 `model-catalog.json` 中对应渠道的模型身份，或明确说明该预设为何不属于支持白名单；修改 Node Host 默认配置时同步 `packages/flowlet-core/src/config/index.ts`（详见 `docs/config.md`）。
+4. 若配置解析与类型变化，同步更新第 9 节，核对 `packages/flowlet-core/src/config/index.ts` 与 `types.ts`；
+5. **默认值同步**：修改 `channels_config.default_exposed_models` 时同步 `model-catalog.json` 的模型身份，
+   或说明该预设为何不属于白名单；不得重新引入另一份模型身份表。
 
 ### 加载优先级
 
-- 外部 `config.json`（exe 旁）优先；
-- 缺失或解析失败时，回退到 Node Host 随包默认配置；
-- 首次启动不存在时，写入内置副本到磁盘。
+- Node `config/index.ts` 的 `loadOrCreateConfig` 优先读取外部 `config.json`；
+- 缺失时从随包默认文件复制，JSON 解析失败时读取随包默认文件；
+- `loadChannelsConfig` 在渠道段缺失时回退默认，并合并外部配置缺失的内置渠道；
+- Electron 的实际数据目录由 `packages/flowlet-desktop/src/paths.ts` 解析，不能假定总在 exe 旁；
+- Docker 的路径由 `FLOWLET_CONFIG_PATH` 指定，默认数据库同目录。
 
-因此修改仓库根目录 `config.json` 会同时影响「编译时默认值」和「便携版打包产物」。
+根 `config.json` 是随包默认源，不是唯一运行时事实源：账号/路由与设置中的持久化覆盖来自 SQLite。
+手改文件与管理命令的热更新范围不同，须查 `docs/config.md`，不得沿用旧宿主的热加载假设。
 
 涉及文件：
 
-- `config.json` — 项目根目录
-- `packages/flowlet-core/src/config/index.ts` — 默认配置、解析与运行时快照
-- `packages/flowlet-core/src/proxy/index.ts` / `packages/flowlet-core/src/proxy/http.ts` — 读写与热加载
-- `packages/flowlet-desktop/src/main.ts` — 启动时加载与回退
-- `packages/flowlet-core/src/desktop/commands.ts` — `read_config` / `write_config` command
-- `scripts/build-desktop-portable.mjs` — 便携版打包
+- `config.json`、`model-catalog.json`、`plugin-registry.json` — 默认配置与受控声明
+- `packages/flowlet-core/src/config/index.ts` — 默认加载、渠道解析、路由补齐、运行时快照
+- `packages/flowlet-core/src/index.ts` — Host 装配与启动
+- `packages/flowlet-core/src/web/config-state.ts`、`web/commands.ts` — 设置覆盖与 Web 命令
+- `packages/flowlet-core/src/desktop/maintenance.ts` — 桌面配置读写
+- `packages/flowlet-desktop/src/paths.ts` — 数据/随包资源定位
+- `scripts/build-desktop-host.mjs`、`scripts/build-desktop-portable.mjs` — 资源与便携打包
+- `resources/icons/`、`resources/catalogs/`、`resources/agent-plugins/` — 图标、模型规格目录、受管扩展源码
 
 ---
 
@@ -916,3 +950,12 @@ src/
 | `docs/agent-session-metadata.md` | Web Host 会话标题/项目目录的服务端派生规则与存储契约 | 派生规则、`agent_session_metadata` 表结构或会话聚合口径变化时 |
 
 修改代码前先检查对应文档是否仍然准确；若已过时，一并更新。
+
+
+### 决策模型协议约束
+
+`decision-model-preview` 和 `decision-model` 的 `kind` 为 `decision`，仅走 `systemone`（`POST /v1/systemone`，
+兼容 `/systemone`），复用 OpenAI Base URL 与鉴权。不进入 Chat/Responses/Anthropic 模型池或
+Agent 默认模型选择器。Qwen 需要账号级网关地址，custom 需要 OpenAI Base URL；均需用户显式选择。
+Qwen 的决策模型可在成功拉取上游列表后按官方目录补入候选；custom 仅接受真实 `/models` 返回。
+发布前必须联合验证 HY4、Flash 与决策模型的 UI、目录、候选生成及协议隔离，避免只保留后端差异。

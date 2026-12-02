@@ -146,8 +146,14 @@ function text(value: string | null | undefined, fallback = ""): string {
   return trimmed === "" ? fallback : trimmed;
 }
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+  return end === value.length ? value : value.slice(0, end);
+}
+
 function normalizeIssuer(value: string): string {
-  const trimmed = value.trim().replace(/\/+$/, "");
+  const trimmed = stripTrailingSlashes(value.trim());
   if (!/^https?:\/\//i.test(trimmed)) throw new Error(`issuer 必须带 http/https：${trimmed || "（空）"}`);
   return trimmed;
 }
@@ -156,7 +162,7 @@ function normalizeEndpoint(value: string, fallback: string): string {
   const trimmed = value.trim();
   if (trimmed === "") return fallback;
   if (!/^https?:\/\//i.test(trimmed)) throw new Error(`地址必须带 http/https：${trimmed}`);
-  return trimmed.replace(/\/+$/, "");
+  return stripTrailingSlashes(trimmed);
 }
 
 function parsePkce(value: string | null | undefined): PkceMode {
@@ -593,7 +599,7 @@ export function saveOidcProvider(
 
   const redirectUrls = cleanList(input.redirect_urls).map((item) => {
     if (!/^https?:\/\//i.test(item)) throw new Error(`回调地址必须带 http/https：${item}`);
-    return item.replace(/\/+$/, "");
+    return stripTrailingSlashes(item);
   });
 
   const next: StoredOidcProvider = {
@@ -720,7 +726,7 @@ export async function checkOidcProvider(
 ): Promise<OidcCheckResult> {
   const items: OidcCheckItem[] = [];
   const rawIssuer = input.issuer.trim();
-  const issuer = rawIssuer.replace(/\/+$/, "");
+  const issuer = stripTrailingSlashes(rawIssuer);
   if (issuer === "") {
     return {
       ok: false,
@@ -768,7 +774,7 @@ export async function checkOidcProvider(
   }
 
   const docIssuer = typeof doc.issuer === "string" ? doc.issuer : "";
-  if (docIssuer !== "" && docIssuer.replace(/\/+$/, "") !== issuer) {
+  if (docIssuer !== "" && stripTrailingSlashes(docIssuer) !== issuer) {
     items.push({
       key: "discovery",
       status: "error",

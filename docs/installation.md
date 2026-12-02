@@ -3,6 +3,7 @@
 Flowlet 桌面端使用 Electron + Node/TS，目标平台为 Windows、macOS 和 Linux；不再提供 Rust/Tauri 回滚版本。
 独立 Web/Docker 部署见 [Docker 部署文档](docker.md)。桌面安装包请只从
 [Flowlet GitHub Releases](https://github.com/null-object-0000/flowlet/releases) 下载。
+在服务器上自托管请看 [Docker 快速开始](docker.md)。
 
 ## 选择安装包
 

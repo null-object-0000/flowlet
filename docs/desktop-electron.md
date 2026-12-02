@@ -418,12 +418,18 @@ xvfb-run ... flowlet-desktop --screenshot=... --data-dir=<data-dir>
 | 命令 | 覆盖 | 通过标准 |
 | --- | --- | --- |
 | `npm run node:typecheck` | flowlet-core TS | 0 error |
-| `node --test packages/flowlet-core/src` | Node Host + 桌面命令 | 0 fail |
+| `node --test "packages/flowlet-core/src/**/*.test.ts"` | Node Host + 桌面命令 | 0 fail |
 | `npm run check` | 前端 TS | 0 error |
 | `npm run node:commands` | 静态命令名称、注册与 Web 权限白名单 | 无注册问题；不是行为覆盖证明 |
 | `npm run desktop:smoke` | Electron 启动 + 首屏 + `/health` + preload 桥 | `SMOKE OK` |
 | `npm run desktop:smoke:pages` | 逐路由渲染 + 截图 + console/命令错误 | 全部路由 ok、0 console error、0 命令失败 |
 | `npm run desktop:dist` | electron-builder 出包 | AppImage/deb 生成 |
+
+构建前先执行 `npm run fetch:catalogs`。`desktop:smoke` 的单窗口脚本使用 Linux/xvfb；
+Windows/macOS 可使用跨平台的 `desktop:smoke:pages` 或隔离数据目录启动验证。
+Node 24 下请使用表中的显式测试 glob，直接传目录不会递归执行 TypeScript 测试。
+
+桌面资源迁移阶段的历史验证记录见 [Electron 迁移档案](archive/tauri-migration/electron-migration-plan.md)。
 
 `desktop:smoke:pages` 默认用空数据目录（新用户路径）；传 `--db=<sqlite>` 用已有数据库副本
 （老用户升级路径）。报告与截图在 `.flowlet-dev-data/desktop-pages/`（`report.json` +

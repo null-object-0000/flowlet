@@ -4,7 +4,7 @@
 
 Flowlet 管理 Claude Code 用户级全局配置，使用户从任意系统终端、IDE 或工作目录启动 Claude Code 时，都可以通过 Flowlet 的 Anthropic-compatible 本地入口访问开放模型。
 
-本能力不负责打开系统终端或启动外部 Claude Code 进程。Flowlet 内嵌 Agent 终端是后续独立能力，见 [`agent-terminal.md`](./agent-terminal.md)。
+本能力不负责打开系统终端或启动外部 Claude Code 进程。Flowlet 内嵌 Agent 终端是后续独立能力，见 [`agent-terminal.md`](agent-terminal.md)。
 
 ## 2. 配置位置
 

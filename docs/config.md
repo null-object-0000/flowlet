@@ -713,7 +713,7 @@ LongCat 同时登记 `LongCat-2.0` 与 `LongCat-2.5`，两者是独立模型身�
 
 ## 8. 新增渠道的完整步骤
 
-端到端实现必须先阅读 [`docs/channel-integration.md`](./channel-integration.md)。该文档包含
+端到端实现必须先阅读 [`docs/channel-integration.md`](channel-integration.md)。该文档包含
 LongCat、DeepSeek、Kimi 对照、SQLite 升级迁移、模型/余额同步、默认路由、前端与测试要求。
 
 要在 Flowlet 中添加一个新渠道（例如 `NewProvider`）：

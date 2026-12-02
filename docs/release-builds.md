@@ -3,7 +3,6 @@
 当前仅发布 **Electron + Node/TS 桌面端**；Rust/Tauri 安装包、回滚构建及移动分发已移除。
 Web/Docker 部署见 [Docker 部署文档](docker.md)，官网部署见 [website/README.md](../website/README.md)。
 
-## 触发方式
 
 正式安装包由 `.github/workflows/build-installers.yml` 构建：
 
@@ -38,7 +37,7 @@ node scripts/build-desktop-portable.mjs --no-build
 Node 注册和 Web 权限白名单；不验证参数、返回值、动态调用或实际行为覆盖率。
 发布仍需相关 Node 测试、`npm run node:e2e` 和 Electron 冒烟，不能用静态检查代替。
 
-## 构建产物
+## 本地构建
 
 产物目录为 `packages/flowlet-desktop/release/`，命名模板为
 `Flowlet_${version}_${os}_${arch}.${ext}`（electron-builder 实际生成的安装器后缀以 Release 为准）。

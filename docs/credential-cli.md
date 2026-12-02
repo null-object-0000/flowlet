@@ -825,7 +825,7 @@ Web Host 的「服务凭据」页提供「本机接入」抽屉（桌面模式�
   容器内没有用户 `config_dir`，CLI 需要显式设置 `FLOWLET_CRED_DIR` 时才在容器里使用。
 - **与 Web Host 鉴权（OIDC）**：CLI 授权走**独立作用域 token**（`credentials:read`），
   不打开管理 Bearer 兜底、也不复用管理会话 Cookie；详见 §4.2 与
-  [Docker 用户与鉴权契约](./docker.md#用户会话个人凭据与审计sqlite)。
+  [Docker 用户与鉴权契约](./docker-operations.md#用户会话个人凭据与审计sqlite)。
 - **与 UI**：服务端由 `packages/flowlet-core/src/web/credentials.ts` 与
   `storage/credentials.ts` 管理加密数据；本机 CLI 使用 `packages/flowlet-cred/src/store.ts` 的 dotenv。
   两者职责不同，不可把服务端密文文件当成本机环境文件。

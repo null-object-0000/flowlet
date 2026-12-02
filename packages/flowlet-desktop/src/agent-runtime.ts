@@ -147,7 +147,7 @@ export class AgentRuntimeManager {
   }
 
   private resolveLaunch(): { command: string; args: string[]; display: string } {
-    // 与 Rust 一致：PATH 中有 dsh 就用 dsh，否则用 npx 跑官方包。
+    // 与 Node Host 一致：PATH 中有 dsh 就用 dsh，否则用 npx 跑官方包。
     const override = process.env.FLOWLET_DSH_COMMAND;
     if (override !== undefined && override !== "") {
       return { command: override, args: ["web", "--no-open"], display: `${override} web --no-open` };

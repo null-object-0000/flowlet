@@ -264,6 +264,31 @@ function validateBuildPayload(layout, replaceConfig) {
   }
 }
 
+export function stopWindowsProcesses(processIds) {
+  if (processIds.length === 0) return;
+  if (processIds.some((pid) => !Number.isSafeInteger(pid) || pid <= 0)) {
+    throw new Error("停止进程需要有效的 PID");
+  }
+  runPowerShell(`
+$processIds = @(${processIds.join(",")})
+foreach ($processId in $processIds) {
+  try {
+    Stop-Process -Id $processId -Force -ErrorAction Stop
+  } catch {
+    # Electron 的主进程退出时，子进程可能已自行退出；仍存活则保留真实错误。
+    if (Get-Process -Id $processId -ErrorAction SilentlyContinue) { throw }
+  }
+}
+$deadline = (Get-Date).AddSeconds(10)
+while (@(Get-Process -Id $processIds -ErrorAction SilentlyContinue).Count -gt 0) {
+  if ((Get-Date) -ge $deadline) { throw '等待 Flowlet 进程退出超时' }
+  Start-Sleep -Milliseconds 100
+}
+# Get-Process 找不到已退出的 PID 会设置失败状态，必须明确返回成功。
+exit 0
+`);
+}
+
 function stopTargetProcesses(targetExe) {
   const matching = listFlowletProcesses().filter((item) => samePath(item.executablePath, targetExe));
   console.log("\n[2/4] 停止当前便携版…");
@@ -274,10 +299,7 @@ function stopTargetProcesses(targetExe) {
 
   const processIds = matching.map((item) => item.pid);
   if (PLATFORM === "win32") {
-    runPowerShell(
-      `Stop-Process -Id ${processIds.join(",")} -Force -ErrorAction Stop; `
-        + `Wait-Process -Id ${processIds.join(",")} -Timeout 10 -ErrorAction SilentlyContinue`,
-    );
+    stopWindowsProcesses(processIds);
   } else {
     for (const pid of processIds) {
       try {
@@ -414,9 +436,11 @@ function main() {
   console.log("\n✅ Flowlet 便携版已更新完成。");
 }
 
-try {
-  main();
-} catch (error) {
-  console.error(`\n❌ ${error instanceof Error ? error.message : String(error)}`);
-  process.exitCode = 1;
+if (process.argv[1] && samePath(process.argv[1], fileURLToPath(import.meta.url))) {
+  try {
+    main();
+  } catch (error) {
+    console.error(`\n❌ ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
+  }
 }

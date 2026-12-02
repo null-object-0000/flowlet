@@ -1,1 +1,0 @@
-{"channels_config":{"channels":[{"id":"deepseek","name":"DeepSeek","vendor":"deepseek","supported_protocols":["openai","anthropic"],"openai_base_url":"https://api.deepseek.com/v1","supports_model_list":true,"endpoints":{"models":"https://api.deepseek.com/v1/models"}}],"default_exposed_models":{"deepseek":["deepseek-v4.1-flash"]},"endpoints":{}}}

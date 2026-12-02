@@ -6,6 +6,9 @@
 
 ## 当前判断
 
+当前桌面与 Web/Docker 使用 Node Host，Android 单独保留 Rust/Tauri。早期已完成列表中的
+Tauri 骨架属于历史里程碑，当前开发入口见 [架构说明](architecture.md)。
+
 Flowlet 已经完成桌面端和本地透明代理的基础雏形，但还不是稳定可用版本。当前阶段路线调整为 LongCat + DeepSeek first：先把 LongCat / DeepSeek OpenAI-compatible、Anthropic-compatible、Claude Code 接入、多账号管理、余额和账号级统计做完整。
 
 旧 Provider 模型已经通过 `refactor/channel-account-model` 重构并合入主线，正式采用 Channel / Account / Model。当前版本仍按 MVP 验证阶段对待，优先收敛主链路：渠道账号、多协议透明转发、账号优先级 fallback、Claude Code、日志与成本。
@@ -217,7 +220,7 @@ LongCat + DeepSeek first 阶段使用 Channel / Account / Model 三层概念，�
 
 ## Milestone 8：统一 AI 成本账本
 
-完整需求、数据模型、阶段范围和验收标准见 [`ai-cost-ledger.md`](./ai-cost-ledger.md)。本 Milestone 中未勾选项均为目标能力，不代表当前已实现。
+完整需求、数据模型、阶段范围和验收标准见 [`ai-cost-ledger.md`](ai-cost-ledger.md)。本 Milestone 中未勾选项均为目标能力，不代表当前已实现。
 
 ### Phase 0：语义与迁移设计
 
@@ -259,7 +262,7 @@ LongCat + DeepSeek first 阶段使用 Channel / Account / Model 三层概念，�
 - [x] 关闭窗口时最小化到托盘而非退出
 - [ ] 开机自启动（Electron 平台实现）实机回归
 - [x] 托盘tooltip显示代理状态（运行中/已停止）
-- [ ] Agent 终端：在 Flowlet 内通过 PTY 承载受支持的 Agent CLI；不拉起外部终端或外部 Agent 进程，按 [`agent-terminal.md`](./agent-terminal.md) 分阶段实施
+- [ ] Agent 终端：在 Flowlet 内通过 PTY 承载受支持的 Agent CLI；不拉起外部终端或外部 Agent 进程，按 [`agent-terminal.md`](agent-terminal.md) 分阶段实施
 
 ## 后续阶段：Docker / Web Console
 

@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 
 export const APP_IDENTIFIER = "site.snewbie.flowlet";
 
-/** 随包内置、首次启动复制到数据目录的文件（与 Rust setup 的复制行为一致）。 */
+/** 随包内置、首次启动复制到数据目录的文件（与 Node Host setup 的复制行为一致）。 */
 const BUNDLED_DATA_FILES = ["config.json", "model-catalog.json", "models-cn.json", "models-dev.json"];
 
 export interface DesktopPaths {
@@ -121,7 +121,7 @@ export function resolveDesktopPaths(options: ResolveDesktopPathsOptions = {}): D
     portable = existsSync(join(exeDir, "portable.tag"));
     dataDir = exeDir;
     if (!isWritableDirectory(dataDir)) {
-      // 安装到 Program Files / /usr/bin 时 exe 目录不可写。Rust 版同样会失败，
+      // 安装到 Program Files / /usr/bin 时 exe 目录不可写。Node Host 版同样会失败，
       // 但 Electron 安装版不能因此无法启动：降级到本机应用数据目录并告警。
       const fallback = desktopLocalDataDir();
       mkdirSync(fallback, { recursive: true });
@@ -172,7 +172,7 @@ export function resolveDesktopPaths(options: ResolveDesktopPathsOptions = {}): D
 }
 
 /**
- * Rust `migrate_legacy_database`：老版本可能把 `flowlet.sqlite` 放在当前工作目录，
+ * Node Host `migrate_legacy_database`：老版本可能把 `flowlet.sqlite` 放在当前工作目录，
  * 首次升级时复制到 exe 旁。只在目标不存在时执行。
  */
 function migrateLegacyDatabase(dbPath: string): void {
@@ -195,12 +195,12 @@ function migrateLegacyDatabase(dbPath: string): void {
 
 /** 在 app ready 前调用：把 Chromium/主窗口状态保留在历史数据位置。 */
 export function applyElectronStoragePaths(paths: DesktopPaths): void {
-  // 主 WebView 与 Rust `main-webview` 对齐；sessionData 让 persist: partition 落到
-  // webviewRoot/Partitions 下（目录名与 Rust 不同，但同样 per-account 隔离）。
+  // 主 WebView 与 Node Host `main-webview` 对齐；sessionData 让 persist: partition 落到
+  // webviewRoot/Partitions 下（目录名与 Node Host 不同，但同样 per-account 隔离）。
   app.setPath("userData", join(paths.webviewRoot, "main-webview"));
   app.setPath("sessionData", paths.webviewRoot);
   mkdirSync(app.getPath("userData"), { recursive: true });
 }
 
-/** 主窗口 session 的 partition；与 Rust 主 WebView 独立目录语义一致。 */
+/** 主窗口 session 的 partition；与 Node Host 主 WebView 独立目录语义一致。 */
 export const MAIN_WINDOW_PARTITION = "persist:main-webview";

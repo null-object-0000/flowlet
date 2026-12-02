@@ -25,7 +25,7 @@
 3. 用 Flowlet 提供的 **Base URL、Client Token 和已开放的模型**配置 Agent。桌面本机模式可为 Claude Code、Codex、OpenCode、Pi 等受支持工具备份、写入和恢复配置；其它兼容客户端可手动接入。
 4. 发出一个请求，在「请求日志」查看实际路由、上游结果和用量。能关联到会话的请求也可从「会话管理」查看。
 
-Flowlet 不做跨协议转换。OpenAI Chat Completions、Anthropic Messages、无状态 OpenAI Responses 等入口的适用范围，见[支持矩阵](docs/support-matrix.md)。开放模型以[模型目录](model-catalog.json)和账号实际可用资源为准。
+Flowlet 不做跨协议转换。OpenAI Chat Completions、Anthropic Messages、无状态 OpenAI Responses、OpenAI Images 和 System One 等入口的适用范围，见[支持矩阵](docs/support-matrix.md)。开放模型以[模型目录](model-catalog.json)和账号实际可用资源为准。
 
 ## 数据在哪里
 
@@ -48,6 +48,7 @@ Flowlet 不做跨协议转换。OpenAI Chat Completions、Anthropic Messages、�
 git clone https://github.com/null-object-0000/flowlet.git
 cd flowlet
 npm ci
+npm run fetch:catalogs
 npm run desktop:dev
 # 仅预览前端：npm run dev
 ```

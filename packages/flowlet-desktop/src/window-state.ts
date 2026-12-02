@@ -61,7 +61,7 @@ export function saveWindowState(dataDir: string, win: BrowserWindow): void {
   }
 }
 
-/** 把窗口拉回可见显示器；等价 Rust `window_visibility::ensure_window_on_screen`。 */
+/** 把窗口拉回可见显示器；等价 Node Host `window_visibility::ensure_window_on_screen`。 */
 export function ensureWindowOnScreen(win: BrowserWindow, bounds: Rectangle): Rectangle {
   const displays = screen.getAllDisplays();
   const centerX = bounds.x + Math.floor(bounds.width / 2);

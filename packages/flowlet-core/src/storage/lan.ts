@@ -33,7 +33,7 @@ function readJson(db: DatabaseSync, key: string): unknown {
   }
 }
 
-/** Rust `current_descriptor` 的持久化半边：读取描述符。 */
+/** 既有 `current_descriptor` 的持久化半边：读取描述符。 */
 export function loadLanDescriptor(db: DatabaseSync): LanPeerDescriptor | null {
   const value = readJson(db, LAN_DESCRIPTOR_KEY);
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
@@ -44,7 +44,7 @@ export function saveLanDescriptor(db: DatabaseSync, descriptor: LanPeerDescripto
   setAppMeta(db, LAN_DESCRIPTOR_KEY, JSON.stringify(descriptor));
 }
 
-/** Rust `load_peer_registry`：app_meta 中直接存 deviceId → descriptor 的 JSON 对象。 */
+/** 既有 `load_peer_registry`：app_meta 中直接存 deviceId → descriptor 的 JSON 对象。 */
 export function loadPeerRegistry(db: DatabaseSync): Record<string, LanPeerDescriptor> {
   const value = readJson(db, LAN_PEERS_KEY);
   if (value === null || typeof value !== "object" || Array.isArray(value)) return {};
@@ -65,7 +65,7 @@ export function savePeerRegistry(
   setAppMeta(db, LAN_PEERS_KEY, JSON.stringify(registry));
 }
 
-/** Rust `remember_peer`：快照里若带 lanPeer，就写入 peer registry。 */
+/** 既有 `remember_peer`：快照里若带 lanPeer，就写入 peer registry。 */
 export function rememberPeer(
   db: DatabaseSync,
   deviceId: string,

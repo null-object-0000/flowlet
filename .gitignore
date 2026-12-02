@@ -86,7 +86,7 @@ dist
 flowlet.sqlite
 # 随包内置的模型目录文件（打包时由 scripts/fetch-models-*.mjs 自动生成）
 resources/catalogs/*.json
-resources/catalogs/*.json.bak
+resources/catalogs/*.bak
 .output
 
 # Gatsby files
@@ -195,3 +195,5 @@ packages/flowlet-desktop/node_modules/
 # Local scratch dirs used for npm/electron-builder caches in sandboxed envs
 .tmp-cache/
 .tmp-npm/
+
+.tmp-test/

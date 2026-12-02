@@ -3,8 +3,8 @@
 本文说明如何在 Flowlet 中接入一个新的上游模型渠道。实施前应先阅读：
 
 - [`AGENTS.md`](../AGENTS.md)
-- [`docs/config.md`](./config.md)
-- [`docs/architecture.md`](./architecture.md)
+- [`docs/config.md`](config.md)
+- [`docs/architecture.md`](architecture.md)
 
 接入目标不是“让渠道出现在下拉框里”，而是完整打通以下链路：
 

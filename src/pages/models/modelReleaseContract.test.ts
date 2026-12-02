@@ -37,7 +37,10 @@ describe("released model integration contract", () => {
   it("routes only the selected Friday resources under their own model IDs", () => {
     const imageModels = ["gpt-image-2.5-flare", "gpt-image-2.5-sunburst"];
     const decisionModels = ["decision-model", "decision-model-preview"];
-    const ids = [...imageModels, ...decisionModels];
+    const doubao = "doubao-seed-2.1-lite";
+    const doubaoUpstream = "doubao-seed-2-1-lite-260915";
+    const glm = "glm-5.4";
+    const ids = [...imageModels, ...decisionModels, doubaoUpstream, glm];
     const account = {
       id: "friday", channel_id: "custom", api_key: "test", enabled: true,
       credential_status: "healthy", base_url_override: "https://oneai.example/v1",
@@ -53,7 +56,9 @@ describe("released model integration contract", () => {
       .toEqual([
         ...imageModels.map((model) => [model, model, "images"]),
         ...decisionModels.map((model) => [model, model, "systemone"]),
+        ...["openai", "responses"].flatMap((protocol) => [[doubao, doubaoUpstream, protocol], [glm, glm, protocol]]),
       ].sort());
-    expect(computeAvailableModels(routes, [account], [preset])).toHaveLength(0);
+    expect(computeAvailableModels(routes, [account], [preset]).map((item) => item.model).sort())
+      .toEqual([doubao, glm]);
   });
 });

@@ -866,3 +866,50 @@ it("shows the real message when a command rejects with a plain AppError object",
   expect(await screen.findByText(/保存失败：参数 snapshot: missing field/)).toBeInTheDocument();
   expect(screen.queryByText(/\[object Object\]/)).not.toBeInTheDocument();
 });
+
+it("lets a Friday account select and save its synced decision model using the workspace URL", async () => {
+  const user = userEvent.setup();
+  const friday = {
+    ...account,
+    name: "Friday",
+    channel_id: "custom",
+    base_url_override: null,
+    workspace_default_base_url: "https://oneai.example/v1",
+    synced_models: ["decision-model", "decision-model-preview", "doubao-seed-2.1-lite", "glm-5.4"],
+    exposed_models: [],
+  } as ChannelAccount;
+  const onSaveAccounts = vi.fn<(accounts: ChannelAccount[]) => Promise<void>>().mockResolvedValue();
+  render(
+    <AccountActionOverlay
+      request={{ kind: "edit", accountId: friday.id }}
+      accounts={[friday]}
+      snapshots={[]}
+      presets={[{
+        ...preset, id: "custom", vendor: "custom", name: "自定义渠道", openai_base_url: "",
+        supports_model_list: true, supported_protocols: ["openai", "responses", "images", "systemone"],
+      }]}
+      busy={false}
+      desktopCapabilities={false}
+      onClose={vi.fn()}
+      onSaveAccounts={onSaveAccounts}
+      onTestConnection={vi.fn()}
+      onSaveBalanceSnapshot={vi.fn()}
+      onSyncBalance={vi.fn()}
+      onScrape={vi.fn()}
+    />,
+  );
+  const row = (await screen.findByText("decision-model", { exact: true })).closest("label")!;
+  const checkbox = within(row).getByRole("checkbox");
+  expect(checkbox).toBeEnabled();
+  await user.click(screen.getByText("decision-model", { exact: true }));
+  expect(checkbox).toBeChecked();
+  for (const model of ["doubao-seed-2.1-lite", "glm-5.4"]) {
+    const name = screen.getByText(model, { exact: true });
+    expect(within(name.closest("label")!).getByRole("checkbox")).toBeEnabled();
+    await user.click(name);
+  }
+  await user.click(screen.getByRole("button", { name: "保存修改" }));
+  expect(onSaveAccounts).toHaveBeenCalledWith([expect.objectContaining({
+    exposed_models: ["decision-model", "doubao-seed-2.1-lite", "glm-5.4"],
+  })]);
+});

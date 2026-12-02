@@ -593,13 +593,19 @@ Provider 固定发这个官方名），`deepseek-v4-flash-0731` → `deepseek-v4
   "deepseek": ["deepseek-v4-flash", "deepseek-v4.1-flash", "deepseek-v4-flash-vision-exp", "deepseek-v4-pro"],
   "kimi": ["kimi-k3.1-pro", "kimi-k3", "kimi-k2.7-code"],
   "qwen": ["qwen4-max", "qwen3.8-max", "qwen3.8-flash", "qwen3.7-max", "qwen3.7-plus", "qwen3.7-flash", "qwen3.6-plus", "qwen3.6-flash"],
-  "zhipu": ["glm-5.3", "glm-5.3-flash", "glm-5.2", "glm-4.7", "glm-4.5-air"],
+  "zhipu": ["glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5.2", "glm-4.7", "glm-4.5-air"],
   "hunyuan": ["hy4", "hy4-flash"],
   "openrouter": ["ox-alpha", "nemotron-3.5-lightning", "nemotron-3-super-120b-a12b", "nemotron-3-ultra-550b-a55b"]
 }
 ```
 
 **结构**：`Record<channel_id, upstream_model[]>`。
+
+`doubao-seed-2.1-lite` 和 `glm-5.4` 都可通过实际返回相应模型的渠道账号勾选开放。
+火山方舟的 `doubao-seed-2-1-lite-260915` 与 Friday 返回的 `doubao-seed-2.1-lite`
+归一到同一模型身份，候选仍使用各自的原始上游 ID。GLM-5.4 在 Z.AI 的可用性取决于账号套餐。
+模型来源见 [火山方舟模型列表](https://docs.volcengine.com/docs/ark/model-list?lang=zh) 和
+[Z.AI GLM-5.4 文档](https://docs.bigmodel.cn/cn/guide/models/glm-5.4)。
 
 LongCat 同时登记 `LongCat-2.0` 与 `LongCat-2.5`，两者是独立模型身份；2.5 不作为
 2.0 或 Preview 的别名。API 模型名见 [LongCat 官方文档](https://longcat.chat/platform/docs/)。

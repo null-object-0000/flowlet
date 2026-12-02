@@ -359,6 +359,8 @@ Flowlet 支持的模型（全局白名单，不按渠道区分）：
 - qwen3.7-flash
 - qwen3.6-plus
 - qwen3.6-flash
+- doubao-seed-2.1-lite
+- glm-5.4
 - glm-5.3
 - glm-5.3-flash
 - glm-5.2

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 端到端冒烟：Node Host（Web 管理端 + 模型入口）在真实库副本上跑起来。
 //
-// 覆盖：/health、管理命令、静态资源、未知命令 501、/v1/models、
+// 覆盖：/health、管理命令、静态资源、未知命令 404、/v1/models、
 // 以及通过 mock 上游验证 OpenAI / Anthropic 两种流式透传是否读到终止标记，
 // 最后检查 request_logs / usage_records 是否落库。
 //
@@ -231,12 +231,13 @@ try {
   }
   check(`管理命令 ${commands.length} 条返回 200`, commandOk === commands.length, `${commandOk}/${commands.length}`);
   const unknown = await admin("not_a_real_command");
-  check("未知命令 501", unknown.status === 501, `status=${unknown.status}`);
+  check("未知命令 404", unknown.status === 404, `status=${unknown.status}`);
 
   // 静态资源
   const index = await fetch(`http://127.0.0.1:${WEB_PORT}/`);
   const indexText = await index.text();
   check("GET / 返回 SPA", index.status === 200 && indexText.includes("<div id=\"root\""), `status=${index.status}`);
+  check("SPA 入口每次导航重新验证缓存", index.headers.get("cache-control") === "no-cache");
   const api404 = await fetch(`http://127.0.0.1:${WEB_PORT}/api/nope`);
   check("未知 /api/* 404", api404.status === 404, `status=${api404.status}`);
 

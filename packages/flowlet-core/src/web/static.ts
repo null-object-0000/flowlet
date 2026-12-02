@@ -58,6 +58,8 @@ async function fileResponse(file: string, range: string | undefined): Promise<St
     "last-modified": info.mtime.toUTCString(),
     "content-length": String(info.size),
   };
+  // HTML points to content-hashed bundles. Revalidate the entry after a release.
+  if (path.extname(file) === ".html") headers["cache-control"] = "no-cache";
   const data = await readFile(file);
   if (range) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());

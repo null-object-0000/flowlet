@@ -13,8 +13,8 @@ import {
 
 describe("model identity catalog", () => {
   it("provides the complete supported-model whitelist without duplicates", () => {
-    expect(FLOWLET_SUPPORTED_MODELS).toHaveLength(41);
-    expect(new Set(FLOWLET_SUPPORTED_MODELS.map((model) => model.toLowerCase())).size).toBe(41);
+    expect(FLOWLET_SUPPORTED_MODELS).toHaveLength(43);
+    expect(new Set(FLOWLET_SUPPORTED_MODELS.map((model) => model.toLowerCase())).size).toBe(43);
     expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.2-sol");
     expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.2-astra");
     expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.1-sol");
@@ -75,6 +75,7 @@ describe("model identity catalog", () => {
       "qwen3.6-flash",
     ]);
     expect(DEFAULT_EXPOSED_MODELS_BY_CHANNEL.zhipu).toEqual([
+      "glm-5.4",
       "glm-5.3",
       "glm-5.3-flash",
       "glm-5.2",

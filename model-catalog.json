@@ -32,6 +32,8 @@
     { "id": "qwen3.6-flash", "ownerChannelId": "qwen", "modelsCnProviderId": "qwen-cn", "aliases": [] },
     { "id": "decision-model-preview", "ownerChannelId": "qwen", "officialOwnerName": "阿里云百炼", "modelsCnProviderId": "qwen-cn", "aliases": [], "kind": "decision" },
     { "id": "decision-model", "ownerChannelId": "friday", "officialOwnerName": "Friday", "modelsCnProviderId": "friday", "aliases": [], "kind": "decision" },
+    { "id": "doubao-seed-2.1-lite", "ownerChannelId": "volcengine", "officialOwnerName": "火山引擎", "modelsCnProviderId": "volcengine", "aliases": ["doubao-seed-2-1-lite-260915"] },
+    { "id": "glm-5.4", "ownerChannelId": "zhipu", "modelsCnProviderId": "zhipu-cn", "aliases": [] },
     { "id": "glm-5.3", "ownerChannelId": "zhipu", "modelsCnProviderId": "zhipu-cn", "aliases": [] },
     { "id": "glm-5.3-flash", "ownerChannelId": "zhipu", "modelsCnProviderId": "zhipu-cn", "aliases": [] },
     { "id": "glm-5.2", "ownerChannelId": "zhipu", "modelsCnProviderId": "zhipu-cn", "aliases": [] },

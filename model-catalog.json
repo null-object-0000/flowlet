@@ -44,6 +44,10 @@
     { "id": "ox-alpha", "ownerChannelId": "openrouter", "modelsCnProviderId": "openrouter", "aliases": [] },
     { "id": "nemotron-3.5-lightning", "ownerChannelId": "openrouter", "officialOwnerName": "NVIDIA", "modelsCnProviderId": "openrouter", "aliases": ["nemotron-3.5-lightning:free"] },
     { "id": "nemotron-3-super-120b-a12b", "ownerChannelId": "openrouter", "officialOwnerName": "NVIDIA", "modelsCnProviderId": "openrouter", "aliases": ["nemotron-3-super-120b-a12b:free"] },
-    { "id": "nemotron-3-ultra-550b-a55b", "ownerChannelId": "openrouter", "officialOwnerName": "NVIDIA", "modelsCnProviderId": "openrouter", "aliases": ["nemotron-3-ultra-550b-a55b:free"] }
+    { "id": "nemotron-3-ultra-550b-a55b", "ownerChannelId": "openrouter", "officialOwnerName": "NVIDIA", "modelsCnProviderId": "openrouter", "aliases": ["nemotron-3-ultra-550b-a55b:free"] },
+    { "id": "nemotron-3.5-super-vl", "ownerChannelId": "openrouter", "officialOwnerName": "NVIDIA", "modelsCnProviderId": "openrouter", "aliases": ["nemotron-3.5-super-vl:free"] },
+    { "id": "particle-1", "ownerChannelId": "openrouter", "officialOwnerName": "Particle AI", "modelsCnProviderId": "openrouter", "aliases": ["particle-1:free"] },
+    { "id": "flint-v1.1", "ownerChannelId": "openrouter", "officialOwnerName": "Recursive", "modelsCnProviderId": "openrouter", "aliases": ["flint-v1.1:free"] },
+    { "id": "gemma-4-26b-a4b-it", "ownerChannelId": "openrouter", "officialOwnerName": "Google", "modelsCnProviderId": "openrouter", "aliases": ["gemma-4-26b-a4b-it:free"] }
   ]
 }

@@ -13,8 +13,8 @@ import {
 
 describe("model identity catalog", () => {
   it("provides the complete supported-model whitelist without duplicates", () => {
-    expect(FLOWLET_SUPPORTED_MODELS).toHaveLength(43);
-    expect(new Set(FLOWLET_SUPPORTED_MODELS.map((model) => model.toLowerCase())).size).toBe(43);
+    expect(FLOWLET_SUPPORTED_MODELS).toHaveLength(47);
+    expect(new Set(FLOWLET_SUPPORTED_MODELS.map((model) => model.toLowerCase())).size).toBe(47);
     expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.2-sol");
     expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.2-astra");
     expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.1-sol");
@@ -90,6 +90,10 @@ describe("model identity catalog", () => {
       "nemotron-3.5-lightning",
       "nemotron-3-super-120b-a12b",
       "nemotron-3-ultra-550b-a55b",
+      "nemotron-3.5-super-vl",
+      "particle-1",
+      "flint-v1.1",
+      "gemma-4-26b-a4b-it",
     ]);
     expect(officialChannelIdForModel("stealth/ox-alpha")).toBe("openrouter");
     expect(officialChannelIdForModel("nvidia/nemotron-3.5-lightning:free")).toBe("openrouter");

@@ -595,7 +595,10 @@ Provider 固定发这个官方名），`deepseek-v4-flash-0731` → `deepseek-v4
   "qwen": ["qwen4-max", "qwen3.8-max", "qwen3.8-flash", "qwen3.7-max", "qwen3.7-plus", "qwen3.7-flash", "qwen3.6-plus", "qwen3.6-flash"],
   "zhipu": ["glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5.2", "glm-4.7", "glm-4.5-air"],
   "hunyuan": ["hy4", "hy4-flash"],
-  "openrouter": ["ox-alpha", "nemotron-3.5-lightning", "nemotron-3-super-120b-a12b", "nemotron-3-ultra-550b-a55b"]
+  "openrouter": [
+    "ox-alpha", "nemotron-3.5-lightning", "nemotron-3-super-120b-a12b", "nemotron-3-ultra-550b-a55b",
+    "nemotron-3.5-super-vl", "particle-1", "flint-v1.1", "gemma-4-26b-a4b-it"
+  ]
 }
 ```
 
@@ -632,8 +635,9 @@ LongCat 同时登记 `LongCat-2.0` 与 `LongCat-2.5`，两者是独立模型身�
   `FLOWLET_SUPPORTED_MODELS` 均读取该目录，不需要双写同步。
 - 白名单**不按渠道区分**：任意渠道账号只要底层 `/models` 返回了其中的模型，就可勾选开放。
   例如千问套餐端点也会返回 `deepseek-v4-pro`，该模型在全局白名单内，故可勾选。
-  OpenRouter 返回的 `stealth/ox-alpha` 会规范化为对外模型 `ox-alpha`；三款 NVIDIA 免费模型的
-  `nvidia/nemotron-*:free` 原始 ID 也会规范化为不带命名空间和 `:free` 后缀的对外模型 ID。
+  OpenRouter 返回的 `stealth/ox-alpha` 会规范化为对外模型 `ox-alpha`。目录中显式登记的免费变体
+  （例如 `nvidia/nemotron-3.5-super-vl:free`、`particle-ai/particle-1:free`、
+  `recursive/flint-v1.1:free`、`google/gemma-4-26b-a4b-it:free`）也会归一到对应的规范模型 ID。
   路由始终保留完整上游 ID；`default_exposed_models.openrouter` 只登记这些 OpenRouter 资源的
   目录归属，账号仍需用户显式勾选。
 - 一个账号开放哪些模型由**用户显式选择**：在账号编辑器里手动「拉取模型列表」

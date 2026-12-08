@@ -374,6 +374,10 @@ Flowlet 支持的模型（全局白名单，不按渠道区分）：
 - nemotron-3.5-lightning
 - nemotron-3-super-120b-a12b
 - nemotron-3-ultra-550b-a55b
+- nemotron-3.5-super-vl
+- particle-1
+- flint-v1.1
+- gemma-4-26b-a4b-it
 ```
 
 这是 Flowlet **总共支持哪些模型**，单一事实源为仓库根目录 `model-catalog.json`；

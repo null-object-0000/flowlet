@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Banner,
   Button,
   Card,
+  Checkbox,
   Empty,
   Input,
   Modal,
@@ -25,6 +26,7 @@ import {
   IconEyeOpened,
   IconPlus,
   IconRefresh,
+  IconSearch,
 } from "@douyinfe/semi-icons";
 import { credentialCommands } from "../../domains/credentials/commands";
 import type {
@@ -66,6 +68,38 @@ type Draft = {
   /** 环境别名（Env 前缀）；空字符串表示使用 provider 默认前缀。 */
   envPrefix: string;
 };
+
+type BatchResult = {
+  total: number;
+  completed: number;
+  failures: VerificationMessage[];
+  bearerDetails: VerificationMessage[];
+};
+
+type VerificationMessage = { id: string; name: string; message: string };
+
+const ALL = "all";
+const CREDENTIALS_PER_PAGE = 20;
+const canVerify = (credential: ServiceCredential) => credential.provider !== "generic-aksk";
+
+function verificationStatus(credential: ServiceCredential) {
+  if (!canVerify(credential)) return "unavailable";
+  if (credential.lastError) return "failed";
+  return credential.lastVerifiedAt ? "passed" : "never";
+}
+
+function CredentialGroup({ label, count, children }: { label: string; count: string; children: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <details className={styles.group} onToggle={(event) => setExpanded(event.currentTarget.open)}>
+      <summary>
+        <span>{label}</span>
+        <Typography.Text type="tertiary" className={styles.groupCount}>{count}</Typography.Text>
+      </summary>
+      {expanded && children}
+    </details>
+  );
+}
 
 const EMPTY_DRAFT: Draft = {
   provider: "gitlab",
@@ -286,10 +320,20 @@ function tokenPlaceholderFor(provider: CredentialProviderId, editing: boolean): 
 
 export function CredentialsPage() {
   const { language, t } = useAppPreferences();
+  const filterLabelId = useId();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [formError, setFormError] = useState("");
   const [testingId, setTestingId] = useState<string | null>(null);
+  const verificationRunning = useRef(false);
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchResult, setBatchResult] = useState<BatchResult | null>(null);
+  const [search, setSearch] = useState("");
+  const [providerFilter, setProviderFilter] = useState(ALL);
+  const [enabledFilter, setEnabledFilter] = useState(ALL);
+  const [verificationFilter, setVerificationFilter] = useState(ALL);
+  const [groupBy, setGroupBy] = useState(ALL);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   /** 「本机接入」引导抽屉：仅 Web Host 可打开。 */
   const [accessOpen, setAccessOpen] = useState(false);
   /** 编辑抽屉里临时展示的原始 token（带凭据 id，避免串到别的抽屉）；关闭抽屉即丢弃。 */
@@ -481,10 +525,16 @@ export function CredentialsPage() {
     });
   };
 
-  const runTest = async (credential: ServiceCredential) => {
+  const verifyCredential = async (credential: ServiceCredential) => {
     setTestingId(credential.id);
+    return credentialCommands.test(credential.id);
+  };
+
+  const runTest = async (credential: ServiceCredential) => {
+    if (verificationRunning.current) return;
+    verificationRunning.current = true;
     try {
-      const check = await credentialCommands.test(credential.id);
+      const check = await verifyCredential(credential);
       if (check.ok) {
         const parts = [
           check.username ? `@${check.username}` : "",
@@ -499,6 +549,40 @@ export function CredentialsPage() {
     } catch (error) {
       Toast.error(errorMessage(error));
     } finally {
+      verificationRunning.current = false;
+      setTestingId(null);
+    }
+  };
+
+  const runBatch = async (credentials: ServiceCredential[]) => {
+    if (verificationRunning.current || credentials.length === 0) return;
+    verificationRunning.current = true;
+    setBatchRunning(true);
+    const total = credentials.length;
+    const failures: VerificationMessage[] = [];
+    const bearerDetails: VerificationMessage[] = [];
+    setBatchResult({ total, completed: 0, failures: [], bearerDetails: [] });
+    try {
+      for (const [index, credential] of credentials.entries()) {
+        let message: string | null = null;
+        try {
+          const check = await verifyCredential(credential);
+          if (!check.ok) {
+            message = check.error || t("未知错误");
+          } else if (credential.provider === "http-bearer" && check.detail) {
+            bearerDetails.push({ id: credential.id, name: credential.name, message: check.detail });
+          }
+        } catch (error) {
+          message = errorMessage(error);
+        }
+        if (message !== null) failures.push({ id: credential.id, name: credential.name, message });
+        setBatchResult({ total, completed: index + 1, failures: [...failures], bearerDetails: [...bearerDetails] });
+      }
+      await invalidate();
+      setSelectedIds([]);
+    } finally {
+      verificationRunning.current = false;
+      setBatchRunning(false);
       setTestingId(null);
     }
   };
@@ -571,6 +655,233 @@ export function CredentialsPage() {
     return provider ? providerDefaultEnvPrefix(provider) : providerId.toUpperCase();
   };
 
+  const searchTerms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const filtersActive = searchTerms.length > 0 || [providerFilter, enabledFilter, verificationFilter].some((value) => value !== ALL);
+  const providerIds = [...new Set(credentials.map(({ provider }) => provider))]
+    .sort((a, b) => providerLabel(a).localeCompare(providerLabel(b), language));
+  const filteredCredentials = credentials.filter((credential) => {
+    if (providerFilter !== ALL && credential.provider !== providerFilter) return false;
+    if (enabledFilter !== ALL && credential.enabled !== (enabledFilter === "enabled")) return false;
+    if (verificationFilter !== ALL && verificationStatus(credential) !== verificationFilter) return false;
+    if (searchTerms.length === 0) return true;
+    const prefix = resolveEnvPrefix(credential.envPrefix, defaultEnvPrefixFor(credential.provider));
+    const fields = [credential.name, credential.baseUrl, prefix, credential.note]
+      .map((value) => (value ?? "").toLowerCase());
+    return searchTerms.every((term) => fields.some((field) => field.includes(term)));
+  });
+  const eligibleCredentials = filteredCredentials.filter((credential) => credential.enabled && canVerify(credential));
+  const selectedIdSet = new Set(selectedIds);
+  const selectedCredentials = eligibleCredentials.filter(({ id }) => selectedIdSet.has(id));
+  const groups = new Map<string, ServiceCredential[]>();
+  if (groupBy !== ALL) {
+    for (const credential of filteredCredentials) {
+      const key = groupBy === "provider" ? credential.provider : credential.baseUrl;
+      const group = groups.get(key);
+      if (group) group.push(credential);
+      else groups.set(key, [credential]);
+    }
+  }
+  const changeFilter = (setter: (value: string) => void, value: string) => {
+    setter(value);
+    setSelectedIds([]);
+  };
+  const resetFilters = () => {
+    setSearch("");
+    setProviderFilter(ALL);
+    setEnabledFilter(ALL);
+    setVerificationFilter(ALL);
+    setSelectedIds([]);
+  };
+
+  const listFilters = [
+    {
+      label: t("按服务筛选"),
+      value: providerFilter,
+      onChange: (value: string) => changeFilter(setProviderFilter, value),
+      optionList: [
+        { value: ALL, label: t("全部服务") },
+        ...providerIds.map((id) => ({ value: id, label: t(providerLabel(id)) })),
+      ],
+    },
+    {
+      label: t("按启停状态筛选"),
+      value: enabledFilter,
+      onChange: (value: string) => changeFilter(setEnabledFilter, value),
+      optionList: [
+        { value: ALL, label: t("全部启停状态") },
+        { value: "enabled", label: t("已启用") },
+        { value: "disabled", label: t("已停用") },
+      ],
+    },
+    {
+      label: t("按校验结果筛选"),
+      value: verificationFilter,
+      onChange: (value: string) => changeFilter(setVerificationFilter, value),
+      optionList: [
+        { value: ALL, label: t("全部校验结果") },
+        { value: "passed", label: t("已通过校验") },
+        { value: "failed", label: t("校验失败") },
+        { value: "never", label: t("从未校验") },
+        { value: "unavailable", label: t("无需连通性校验") },
+      ],
+    },
+    {
+      label: t("分组方式"),
+      value: groupBy,
+      onChange: setGroupBy,
+      optionList: [
+        { value: ALL, label: t("不分组") },
+        { value: "provider", label: t("按服务分组") },
+        { value: "instance", label: t("按实例地址分组") },
+      ],
+    },
+  ];
+
+  const columns: ComponentProps<typeof Table<ServiceCredential>>["columns"] = [
+    {
+      key: "selection",
+      width: 44,
+      render: (_, row) => row.enabled && canVerify(row) && (
+        <Checkbox
+          aria-label={t("选择凭据 {name}", { name: row.name })}
+          checked={selectedIdSet.has(row.id)}
+          disabled={batchRunning}
+          onChange={({ target }) => setSelectedIds((ids) =>
+            target.checked ? [...ids, row.id] : ids.filter((id) => id !== row.id)
+          )}
+        />
+      ),
+    },
+    {
+      title: t("名称"),
+      dataIndex: "name",
+      render: (_, row) => (
+        <div className={styles.nameCell}>
+          <Typography.Text strong>{row.name}</Typography.Text>
+          {row.note && <Typography.Text type="tertiary">{row.note}</Typography.Text>}
+        </div>
+      ),
+    },
+    {
+      title: t("服务"),
+      dataIndex: "provider",
+      width: 110,
+      render: (value: string) => (
+        <Tag color="blue" type="light">
+          {providerLabel(value)}
+        </Tag>
+      ),
+    },
+    {
+      title: t("实例地址"),
+      dataIndex: "baseUrl",
+      render: (value: string, row) => (
+        <div className={styles.nameCell}>
+          <Typography.Text ellipsis={{ showTooltip: true }}>{value}</Typography.Text>
+          {row.username && (
+            <Typography.Text type="tertiary" size="small">
+              @{row.username}
+            </Typography.Text>
+          )}
+        </div>
+      ),
+    },
+    {
+      title: t("环境前缀"),
+      dataIndex: "envPrefix",
+      width: 150,
+      render: (_, row) => {
+        const prefix = resolveEnvPrefix(row.envPrefix, defaultEnvPrefixFor(row.provider));
+        const keys = envKeysForProvider(prefix, row.provider);
+        return (
+          <Tooltip
+            content={
+              <div className={styles.envKeyTooltip}>
+                {envKeyList(keys).map((key) => (
+                  <code key={key}>{key}</code>
+                ))}
+              </div>
+            }
+          >
+            <Typography.Text code>{prefix}_*</Typography.Text>
+          </Tooltip>
+        );
+      },
+    },
+    {
+      title: t("最近校验"),
+      dataIndex: "lastVerifiedAt",
+      width: 190,
+      render: (value: string | null, row) => {
+        if (!canVerify(row)) {
+          return <Typography.Text type="tertiary">{t("无需连通性校验")}</Typography.Text>;
+        }
+        if (row.lastError) {
+          return (
+            <Typography.Text type="danger" ellipsis={{ showTooltip: true }}>
+              {row.lastError}
+            </Typography.Text>
+          );
+        }
+        return (
+          <Typography.Text type="tertiary">
+            {value ? formatTimestamp(value, language) : t("从未校验")}
+          </Typography.Text>
+        );
+      },
+    },
+    {
+      title: t("状态"),
+      dataIndex: "enabled",
+      width: 90,
+      render: (value: boolean) => (
+        <Tag color={value ? "green" : "grey"} type="light">
+          {value ? t("启用") : t("停用")}
+        </Tag>
+      ),
+    },
+    {
+      title: t("操作"),
+      width: 232,
+      render: (_, row) => (
+        <div className={styles.actions}>
+          <Button
+            size="small"
+            icon={<IconRefresh />}
+            loading={testingId === row.id}
+            disabled={batchRunning || testingId !== null || !canVerify(row)}
+            onClick={() => void runTest(row)}
+          >
+            {t("测试")}
+          </Button>
+          <Button size="small" icon={<IconEdit />} disabled={batchRunning} onClick={() => openEdit(row)}>
+            {t("编辑")}
+          </Button>
+          <Button
+            size="small"
+            type="danger"
+            icon={<IconDelete />}
+            disabled={batchRunning}
+            onClick={() => confirmRemove(row)}
+          >
+            {t("删除")}
+          </Button>
+        </div>
+      ),
+    },
+  ];
+  const renderTable = (rows: ServiceCredential[]) => (
+    <Table<ServiceCredential>
+      key={JSON.stringify([search, providerFilter, enabledFilter, verificationFilter])}
+      rowKey="id"
+      size="small"
+      loading={list.isLoading}
+      dataSource={rows}
+      pagination={rows.length > CREDENTIALS_PER_PAGE ? { pageSize: CREDENTIALS_PER_PAGE } : false}
+      columns={columns}
+    />
+  );
+
   return (
     <main className={styles.page}>
       <PageHeader
@@ -600,140 +911,115 @@ export function CredentialsPage() {
         }
       />
 
-      {list.error && <Banner type="danger" description={errorMessage(list.error)} />}
-
-      <Card className={styles.card} bodyStyle={{ padding: 0 }}>
-        {credentials.length === 0 && !list.isLoading ? (
-          <Empty
-            title={t("还没有服务凭据")}
-            description={t("添加一个服务凭据后，Agent 就能通过 CLI 同步并使用它。")}
-          >
-            <Button theme="solid" onClick={openCreate}>
-              {t("添加凭据")}
-            </Button>
-          </Empty>
-        ) : (
-          <Table
-            rowKey="id"
-            loading={list.isLoading}
-            dataSource={credentials}
-            pagination={false}
-            columns={[
-              {
-                title: t("名称"),
-                dataIndex: "name",
-                render: (_, row) => (
-                  <div className={styles.nameCell}>
-                    <Typography.Text strong>{row.name}</Typography.Text>
-                    {row.note && <Typography.Text type="tertiary">{row.note}</Typography.Text>}
+      <Card className={styles.card} bodyStyle={{ padding: 0, display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
+        {list.error && <Banner type="danger" description={errorMessage(list.error)} />}
+        {(credentials.length > 0 || filtersActive) && (
+          <div className={styles.toolbar}>
+            <div className={styles.filters}>
+              <Input
+                className={styles.search}
+                prefix={<IconSearch />}
+                aria-label={t("搜索凭据")}
+                placeholder={t("搜索名称、实例地址、环境前缀或备注")}
+                value={search}
+                onChange={(value) => changeFilter(setSearch, value)}
+                showClear
+              />
+              {listFilters.map(({ label, value, onChange, optionList }, index) => {
+                const labelId = `${filterLabelId}-${index}`;
+                return (
+                  <div key={label}>
+                    <span id={labelId} className={styles.srOnly}>{label}</span>
+                    <Select aria-labelledby={labelId} value={value} onChange={(next) => onChange(String(next))} optionList={optionList} />
                   </div>
-                ),
-              },
-              {
-                title: t("服务"),
-                dataIndex: "provider",
-                width: 110,
-                render: (value: string) => (
-                  <Tag color="blue" type="light">
-                    {providerLabel(value)}
-                  </Tag>
-                ),
-              },
-              {
-                title: t("实例地址"),
-                dataIndex: "baseUrl",
-                render: (value: string, row) => (
-                  <div className={styles.nameCell}>
-                    <Typography.Text ellipsis={{ showTooltip: true }}>{value}</Typography.Text>
-                    {row.username && (
-                      <Typography.Text type="tertiary" size="small">
-                        @{row.username}
-                      </Typography.Text>
-                    )}
-                  </div>
-                ),
-              },
-              {
-                title: t("环境前缀"),
-                dataIndex: "envPrefix",
-                width: 150,
-                render: (_, row) => {
-                  const prefix = resolveEnvPrefix(row.envPrefix, defaultEnvPrefixFor(row.provider));
-                  const keys = envKeysForProvider(prefix, row.provider);
-                  return (
-                    <Tooltip
-                      content={
-                        <div className={styles.envKeyTooltip}>
-                          {envKeyList(keys).map((key) => (
-                            <code key={key}>{key}</code>
-                          ))}
-                        </div>
-                      }
-                    >
-                      <Typography.Text code>{prefix}_*</Typography.Text>
-                    </Tooltip>
-                  );
-                },
-              },
-              {
-                title: t("最近校验"),
-                dataIndex: "lastVerifiedAt",
-                width: 190,
-                render: (value: string | null, row) => {
-                  if (row.lastError) {
-                    return (
-                      <Typography.Text type="danger" ellipsis={{ showTooltip: true }}>
-                        {row.lastError}
-                      </Typography.Text>
-                    );
-                  }
-                  return (
-                    <Typography.Text type="tertiary">
-                      {value ? formatTimestamp(value, language) : t("从未校验")}
-                    </Typography.Text>
-                  );
-                },
-              },
-              {
-                title: t("状态"),
-                dataIndex: "enabled",
-                width: 90,
-                render: (value: boolean) => (
-                  <Tag color={value ? "green" : "grey"} type="light">
-                    {value ? t("启用") : t("停用")}
-                  </Tag>
-                ),
-              },
-              {
-                title: t("操作"),
-                width: 270,
-                render: (_, row) => (
-                  <div className={styles.actions}>
-                    <Button
-                      size="small"
-                      icon={<IconRefresh />}
-                      loading={testingId === row.id}
-                      onClick={() => void runTest(row)}
-                    >
-                      {t("测试")}
-                    </Button>
-                    <Button size="small" icon={<IconEdit />} onClick={() => openEdit(row)}>
-                      {t("编辑")}
-                    </Button>
-                    <Button
-                      size="small"
-                      type="danger"
-                      icon={<IconDelete />}
-                      onClick={() => confirmRemove(row)}
-                    >
-                      {t("删除")}
-                    </Button>
-                  </div>
-                ),
-              },
-            ]}
-          />
+                );
+              })}
+            </div>
+            <div className={styles.listActions}>
+              <Typography.Text type="tertiary" role="status">
+                {t("显示 {visible} / {total} 条凭据", { visible: filteredCredentials.length, total: credentials.length })}
+              </Typography.Text>
+              {filtersActive && <Button theme="borderless" onClick={resetFilters}>{t("清除筛选")}</Button>}
+              <div className={styles.batchActions}>
+                {eligibleCredentials.length > 0 && (
+                  <Checkbox
+                    checked={selectedCredentials.length === eligibleCredentials.length}
+                    indeterminate={selectedCredentials.length > 0 && selectedCredentials.length < eligibleCredentials.length}
+                    disabled={batchRunning}
+                    onChange={(event) => setSelectedIds(event.target.checked ? eligibleCredentials.map(({ id }) => id) : [])}
+                  >
+                    {t("全选可校验项")}
+                  </Checkbox>
+                )}
+                <Button
+                  icon={<IconRefresh aria-hidden />}
+                  loading={batchRunning}
+                  disabled={selectedCredentials.length === 0 || testingId !== null}
+                  onClick={() => void runBatch(selectedCredentials)}
+                >
+                  {selectedCredentials.length > 0
+                    ? t("批量校验（{count}）", { count: selectedCredentials.length })
+                    : t("批量校验")}
+                </Button>
+              </div>
+            </div>
+          </div>
         )}
+
+        <div className={styles.list}>
+          {batchResult && (
+            <div className={styles.batchResult}>
+              <div className={styles.batchSummary}>
+                <Typography.Text role="status">
+                  {batchRunning
+                    ? t("正在校验 {completed} / {total} 条凭据", {
+                        completed: batchResult.completed, total: batchResult.total,
+                      })
+                    : t("校验完成，{passed} 条通过，{failed} 条失败", {
+                        passed: batchResult.completed - batchResult.failures.length,
+                        failed: batchResult.failures.length,
+                      })}
+                </Typography.Text>
+                {!batchRunning && (
+                  <Button size="small" theme="borderless" onClick={() => setBatchResult(null)}>
+                    {t("关闭")}
+                  </Button>
+                )}
+              </div>
+              {[
+                { label: t("查看失败项（{count}）", { count: batchResult.failures.length }), items: batchResult.failures },
+                { label: t("查看 Bearer 校验详情"), items: batchResult.bearerDetails },
+              ].map(({ label, items }) => items.length > 0 && (
+                <details key={label}>
+                  <summary>{label}</summary>
+                  <ul>
+                    {items.map(({ id, name, message }) => (
+                      <li key={id}><strong>{name}</strong> · {message}</li>
+                    ))}
+                  </ul>
+                </details>
+              ))}
+            </div>
+          )}
+          {list.error && credentials.length === 0 && !filtersActive ? null : list.isLoading ? renderTable([]) : filteredCredentials.length === 0 ? (
+            <Empty
+              title={t(filtersActive ? "没有符合条件的凭据" : "还没有服务凭据")}
+              description={filtersActive || list.error ? undefined : t("添加一个服务凭据后，Agent 就能通过 CLI 同步并使用它。")}
+            >
+              {!filtersActive && <Button theme="solid" onClick={openCreate}>{t("添加凭据")}</Button>}
+            </Empty>
+          ) : groupBy === ALL ? renderTable(filteredCredentials) : (
+            Array.from(groups, ([key, rows]) => (
+              <CredentialGroup
+                key={JSON.stringify([groupBy, key])}
+                label={groupBy === "provider" ? t(providerLabel(key)) : key || t("未设置实例地址")}
+                count={t("{count} 条凭据", { count: rows.length })}
+              >
+                {renderTable(rows)}
+              </CredentialGroup>
+            ))
+          )}
+        </div>
       </Card>
 
       <SideSheet
@@ -749,7 +1035,7 @@ export function CredentialsPage() {
               loading={save.isPending}
               disabled={
                 !draft?.name.trim() ||
-                !draft?.baseUrl.trim() ||
+                (draft?.provider !== "generic-aksk" && !draft?.baseUrl.trim()) ||
                 (!draft?.id && !draft?.token.trim()) ||
                 usernameMissing ||
                 envPrefixInvalid

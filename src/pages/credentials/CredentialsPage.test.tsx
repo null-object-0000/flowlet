@@ -229,6 +229,79 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe("CredentialsPage list management", () => {
+  async function selectFilter(name: string, option: string) {
+    fireEvent.click(await screen.findByRole("combobox", { name }));
+    fireEvent.click(await screen.findByRole("option", { name: new RegExp(option) }));
+  }
+
+  it("combines search, service, enabled and verification filters and can clear them", async () => {
+    commands.list.mockResolvedValue([
+      credentials[0],
+      { ...credentials[2], envPrefix: undefined, enabled: false, lastError: "Token rejected" },
+      { ...credentials[2], id: "other", name: "另一个 GitLab", note: "Different project" },
+    ]);
+    renderPage();
+    await screen.findByText("公司 GitLab");
+    fireEvent.change(screen.getByRole("textbox", { name: "Search credentials" }), { target: { value: "gitlab company" } });
+    expect(await screen.findByText("No matching credentials")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Search credentials" }), { target: { value: "gitlab" } });
+    await selectFilter("Filter by service", "GitLab");
+    await selectFilter("Filter by enabled status", "Disabled");
+    await selectFilter("Filter by verification result", "failed verification");
+    expect(await screen.findByText("Showing 1 of 3 credentials")).toBeInTheDocument();
+    expect(screen.getByText("Token rejected")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(await screen.findByText("Showing 3 of 3 credentials")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Search credentials" }), { target: { value: "different project" } });
+    expect(await screen.findByText("另一个 GitLab")).toBeInTheDocument();
+    expect(screen.queryByText("公司 GitLab")).not.toBeInTheDocument();
+  });
+
+  it("groups the filtered credentials by service or instance and paginates a large list", async () => {
+    commands.list.mockResolvedValue(Array.from({ length: 21 }, (_, index) => ({
+      ...credentials[0], id: `cred-${index}`, name: `Credential ${index + 1}`,
+    })));
+    renderPage();
+    expect(await screen.findByText("Credential 1")).toBeInTheDocument();
+    expect(screen.queryByText("Credential 21")).not.toBeInTheDocument();
+    await selectFilter("Group by", "Group by service");
+    const serviceGroup = screen.getByText("21 credentials").closest("details");
+    expect(serviceGroup).not.toHaveAttribute("open");
+    expect(serviceGroup?.querySelector("summary")).toHaveTextContent("Dockhand");
+    fireEvent.click(serviceGroup!.querySelector("summary")!);
+    expect(await screen.findByText("Credential 1")).toBeVisible();
+    await selectFilter("Group by", "Group by instance URL");
+    expect(screen.getByText("21 credentials").closest("details")?.querySelector("summary"))
+      .toHaveTextContent(credentials[0]!.baseUrl);
+  });
+
+  it("verifies only eligible filtered results and reports failures without stopping the batch", async () => {
+    commands.list.mockResolvedValue([
+      { ...credentials[0], note: "production" },
+      { ...credentials[1], note: "production" },
+      { ...credentials[2], note: "production" },
+      { ...credentials[3], enabled: false, note: "production" },
+      { ...credentials[4], provider: "generic-aksk", note: "production" },
+      { ...credentials[4], id: "not-selected" },
+    ]);
+    commands.test.mockReset()
+      .mockResolvedValueOnce({ ok: false, error: "Token expired" })
+      .mockRejectedValueOnce(new Error("Request timed out"))
+      .mockResolvedValueOnce({ ok: true });
+    renderPage();
+    await screen.findByText("公司-北美-线上");
+    fireEvent.change(screen.getByRole("textbox", { name: "Search credentials" }), { target: { value: "production" } });
+    fireEvent.click(screen.getByText("Select all testable results"));
+    fireEvent.click(screen.getByRole("button", { name: /Verify selected \(3\)/ }));
+    expect(await screen.findByText("Verification complete. 1 passed, 2 failed.")).toBeInTheDocument();
+    expect(commands.test.mock.calls).toEqual([["cred-na"], ["cred-jenkins"], ["cred-default"]]);
+    expect(screen.getByText("View failures (2)")).toBeInTheDocument();
+    expect(screen.getByText(/Token expired/)).toBeInTheDocument();
+    expect(screen.getByText(/Request timed out/)).toBeInTheDocument();
+  });
+});
+
 describe("CredentialsPage env prefix", () => {
   it("shows the resolved env prefix per credential", async () => {
     renderPage();
@@ -301,7 +374,7 @@ describe("CredentialsPage env prefix (AI streaming)", () => {
     fireEvent.click(await screen.findByRole("button", { name: /AI generate/ }));
 
     // 进度区先出现在生成过程中，最终落成完成态
-    const progress = await screen.findByRole("status");
+    const progress = await within(document.querySelector(".semi-sidesheet") as HTMLElement).findByRole("status");
     await waitFor(() => expect(progress.textContent).toContain("AI generation finished"));
     expect(progress.textContent).toContain("24 tokens");
     expect(progress.textContent).toContain("20 tok/s");

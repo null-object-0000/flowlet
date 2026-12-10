@@ -708,22 +708,7 @@ export async function save(
   }
 
   // 先验证再落库：token 无效或实例不可达时不写坏数据。
-  const check =
-    input.provider === PROVIDER_DOCKHAND
-      ? await checkDockhand(baseUrl, token, insecure)
-      : input.provider === PROVIDER_JENKINS
-        ? await checkJenkins(baseUrl, username ?? "", token, insecure)
-        : input.provider === PROVIDER_UPTIME_KUMA
-          ? await checkUptimeKuma(baseUrl, token, insecure)
-          : input.provider === PROVIDER_BESZEL
-            ? await checkBeszel(baseUrl, username ?? "", token, insecure)
-            : input.provider === PROVIDER_REGISTRY
-              ? await checkRegistry(baseUrl, username ?? "", token, insecure)
-              : input.provider === PROVIDER_GENERIC_PAIR
-                ? { ok: true, username, version: null, detail: "通用键值对，不做连通性校验", error: null }
-              : input.provider === PROVIDER_HTTP_BEARER
-                ? await checkHttpBearer(baseUrl, token, insecure)
-                : await checkGitlab(baseUrl, token, insecure);
+  const check = await checkCredential(input.provider, baseUrl, username, token, insecure);
   if (!check.ok) {
     return fail(`校验失败，未保存：${check.error ?? "未知错误"}`);
   }
@@ -756,6 +741,34 @@ export async function save(
   return viewOf(row);
 }
 
+/** 保存与手动测试使用同一 provider 的校验策略。 */
+function checkCredential(
+  provider: string,
+  baseUrl: string,
+  username: string | null,
+  token: string,
+  insecure: boolean,
+): Promise<CredentialCheck> {
+  switch (provider) {
+    case PROVIDER_DOCKHAND:
+      return checkDockhand(baseUrl, token, insecure);
+    case PROVIDER_JENKINS:
+      return checkJenkins(baseUrl, username ?? "", token, insecure);
+    case PROVIDER_UPTIME_KUMA:
+      return checkUptimeKuma(baseUrl, token, insecure);
+    case PROVIDER_BESZEL:
+      return checkBeszel(baseUrl, username ?? "", token, insecure);
+    case PROVIDER_REGISTRY:
+      return checkRegistry(baseUrl, username ?? "", token, insecure);
+    case PROVIDER_GENERIC_PAIR:
+      return Promise.resolve({ ok: true, username, version: null, detail: "通用键值对，不做连通性校验", error: null });
+    case PROVIDER_HTTP_BEARER:
+      return checkHttpBearer(baseUrl, token, insecure);
+    default:
+      return checkGitlab(baseUrl, token, insecure);
+  }
+}
+
 export async function test(
   ctx: WebContext,
   id: string,
@@ -773,33 +786,8 @@ export async function test(
   const provider = String(row.provider ?? "");
   if (!isSupportedProvider(provider)) fail(`暂不支持测试该服务类型：${provider}`);
   const baseUrl = String(row.base_url ?? "");
-  const check =
-    provider === PROVIDER_DOCKHAND
-      ? await checkDockhand(baseUrl, token, insecure)
-      : provider === PROVIDER_JENKINS
-        ? await checkJenkins(
-            baseUrl,
-            typeof row.username === "string" ? row.username : "",
-            token,
-            insecure,
-          )
-        : provider === PROVIDER_UPTIME_KUMA
-          ? await checkUptimeKuma(baseUrl, token, insecure)
-          : provider === PROVIDER_BESZEL
-            ? await checkBeszel(
-                baseUrl,
-                typeof row.username === "string" ? row.username : "",
-                token,
-                insecure,
-              )
-            : provider === PROVIDER_REGISTRY
-              ? await checkRegistry(
-                  baseUrl,
-                  typeof row.username === "string" ? row.username : "",
-                  token,
-                  insecure,
-                )
-              : await checkGitlab(baseUrl, token, insecure);
+  const username = typeof row.username === "string" ? row.username : null;
+  const check = await checkCredential(provider, baseUrl, username, token, insecure);
   const verifiedAt = check.ok ? nowRfc3339() : null;
   storage.updateServiceCredentialVerification(id, verifiedAt, check.error);
   return check;

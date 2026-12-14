@@ -230,6 +230,25 @@ afterEach(() => {
 });
 
 describe("CredentialsPage list management", () => {
+  it("finds an account or full env key, and opens the failed checks from the header", async () => {
+    commands.list.mockResolvedValue([
+      credentials[1],
+      { ...credentials[2], lastError: "Access denied", lastVerifiedAt: "2026-12-10T01:00:00Z" },
+      { ...credentials[3], provider: "generic-aksk", name: "Cloud", envPrefix: "CLOUD", baseUrl: "" },
+    ]);
+    renderPage();
+    const input = await screen.findByRole("textbox", { name: "Search credentials" });
+    fireEvent.change(input, { target: { value: "CI-bot" } });
+    expect(screen.getByText("公司 Jenkins")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "cloud_secret_id" } });
+    expect(screen.getByText("Cloud")).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "CLOUD_URL" } });
+    expect(screen.getByText("No matching credentials")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "1 failed checks" }));
+    expect(screen.getByText("Access denied")).toBeInTheDocument();
+    expect(screen.getByText("Showing 1 of 3 credentials")).toBeInTheDocument();
+  });
+
   async function selectFilter(name: string, option: string) {
     fireEvent.click(await screen.findByRole("combobox", { name }));
     fireEvent.click(await screen.findByRole("option", { name: new RegExp(option) }));
@@ -292,7 +311,7 @@ describe("CredentialsPage list management", () => {
     renderPage();
     await screen.findByText("公司-北美-线上");
     fireEvent.change(screen.getByRole("textbox", { name: "Search credentials" }), { target: { value: "production" } });
-    fireEvent.click(screen.getByText("Select all testable results"));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all testable results" }));
     fireEvent.click(screen.getByRole("button", { name: /Verify selected \(3\)/ }));
     expect(await screen.findByText("Verification complete. 1 passed, 2 failed.")).toBeInTheDocument();
     expect(commands.test.mock.calls).toEqual([["cred-na"], ["cred-jenkins"], ["cred-default"]]);

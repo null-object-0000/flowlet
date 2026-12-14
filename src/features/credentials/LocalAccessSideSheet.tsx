@@ -339,7 +339,7 @@ export function LocalAccessSideSheet({
             <div className={styles.envList}>
               {enabledCredentials.map((credential) => {
                 const prefix = resolveEnvPrefix(credential.envPrefix, defaultPrefixFor(credential.provider));
-                const keys = envKeysForProvider(prefix, credential.provider);
+                const keys = envKeysForProvider(prefix, credential.provider, credential.baseUrl);
                 return (
                   <div className={styles.envCard} key={credential.id}>
                     <div className={styles.envHead}>

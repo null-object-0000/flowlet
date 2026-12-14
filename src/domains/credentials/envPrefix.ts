@@ -13,6 +13,7 @@ const FALLBACK_DEFAULT_ENV_PREFIX: Record<string, string> = {
   beszel: "BESZEL",
   registry: "REGISTRY",
   "http-bearer": "HTTP_BEARER",
+  "generic-aksk": "GENERIC",
 };
 
 /** 环境变量名前缀最大长度（与 Host 校验一致）。 */
@@ -31,7 +32,7 @@ export type ProviderEnvKeys = {
    * 键名为 `{PREFIX}_HOST`（不用 `{PREFIX}_REGISTRY`：默认前缀就是 `REGISTRY`，会得到
    * `REGISTRY_REGISTRY`；`_HOST` 保持 `{PREFIX}_<属性>` 公式，无需特判）。
    */
-  url: string;
+  url: string | null;
   /**
    * 用户名类键：Jenkins / OCI 镜像仓库用登录用户名生成 `{PREFIX}_USER`，
    * Beszel 用登录邮箱生成 `{PREFIX}_EMAIL`；其余 provider 为 null。
@@ -51,8 +52,14 @@ export type ProviderEnvKeys = {
  * - registry（OCI 镜像仓库）：用户名 + 密码/token 做 `docker login`，地址槽位是 host[:port]，
  *   因此生成 `{PREFIX}_HOST` + `{PREFIX}_USER` + `{PREFIX}_TOKEN`。
  */
-export function envKeysForProvider(prefix: string, providerId: string): ProviderEnvKeys {
+export function envKeysForProvider(prefix: string, providerId: string, baseUrl?: string): ProviderEnvKeys {
   switch (providerId) {
+    case "generic-aksk":
+      return {
+        url: baseUrl?.trim() ? `${prefix}_URL` : null,
+        user: `${prefix}_SECRET_ID`,
+        token: `${prefix}_SECRET_KEY`,
+      };
     case "jenkins":
       return { url: `${prefix}_URL`, user: `${prefix}_USER`, token: `${prefix}_TOKEN` };
     case "uptime-kuma":

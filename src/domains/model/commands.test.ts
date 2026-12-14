@@ -87,6 +87,7 @@ describe("mergeDefaultRoutes", () => {
 
   it.each([
     ["gpt-6.2-sol", "openai/gpt-6.2-sol"],
+    ["gpt-6.3-astra", "openai/gpt-6.3-astra"],
     ["gpt-6.2-astra", "openai/gpt-6.2-astra"],
     ["hy4", "tencent/hy4"],
     ["hy4-flash", "tencent/hy4-flash"],

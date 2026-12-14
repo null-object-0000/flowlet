@@ -13,9 +13,10 @@ import {
 
 describe("model identity catalog", () => {
   it("provides the complete supported-model whitelist without duplicates", () => {
-    expect(FLOWLET_SUPPORTED_MODELS).toHaveLength(47);
-    expect(new Set(FLOWLET_SUPPORTED_MODELS.map((model) => model.toLowerCase())).size).toBe(47);
+    expect(FLOWLET_SUPPORTED_MODELS).toHaveLength(48);
+    expect(new Set(FLOWLET_SUPPORTED_MODELS.map((model) => model.toLowerCase())).size).toBe(48);
     expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.2-sol");
+    expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.3-astra");
     expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.2-astra");
     expect(FLOWLET_SUPPORTED_MODELS).toContain("gpt-6.1-sol");
     expect(FLOWLET_SUPPORTED_MODELS).toContain("LongCat-2.0");
@@ -47,6 +48,7 @@ describe("model identity catalog", () => {
 
   it("derives owner defaults and models-cn providers from the same identity", () => {
     expect(DEFAULT_EXPOSED_MODELS_BY_CHANNEL["openai-api"]).toEqual([
+      "gpt-6.3-astra",
       "gpt-6.2-sol",
       "gpt-6.2-astra",
       "gpt-6.1-sol",
@@ -102,6 +104,7 @@ describe("model identity catalog", () => {
 
   it.each([
     ["gpt-6.2-sol", "openai", "openai-api", "openai"],
+    ["gpt-6.3-astra", "openai", "openai-api", "openai"],
     ["gpt-6.2-astra", "openai", "openai-api", "openai"],
     ["hy4", "tencent", "hunyuan", "tencent-hunyuan"],
     ["hy4-flash", "tencent", "hunyuan", "tencent-hunyuan"],

@@ -1805,7 +1805,7 @@ const english: Record<string, string> = {
   "Codex 账号授权成功": "Codex account authorized",
   "Codex 账号授权失败：{message}": "Codex authorization failed: {message}",
   "Pi 仍可作为 Flowlet 客户端使用，仅会话维度数据不可用。": "Pi still works with Flowlet; only session-level grouping is unavailable.",
-  "选择模型后在右侧查看详情": "Select a model to view details",
+  "选择模型后查看详情": "Select a model to view details",
   "以下模型缺少路由（同步后自动补齐）：": "The following models are missing routes (sync will add them):",
   "选择一个渠道添加首个账号": "Choose a provider for your first account",
   "API Key 仅保存在本机，保存前可以先测试连接。": "Your API key stays on this device. You can test the connection before saving.",

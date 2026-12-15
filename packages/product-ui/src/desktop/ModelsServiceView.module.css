@@ -98,3 +98,17 @@
 .compact .modelRowMain { min-height: 57px; }
 .compact .stat strong { font-size: 20px; }
 @media (max-width: 920px) { .page { overflow: auto; } .workspace { grid-template-columns: 1fr; overflow: visible; } .detailCard { min-height: 360px; } }
+
+@media (max-width: 760px) {
+  .page { height: auto; display: flex; flex-direction: column; overflow: visible; }
+  .statsBar { flex-wrap: wrap; }
+  .stat { flex-direction: column; flex: 1 1 25%; padding: 6px 3px; gap: 4px; }
+  .stat span { font-size: 12px; white-space: normal; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .listCard:has(.toolbarSlot) { grid-template-rows: auto minmax(120px,auto) auto; }
+  .modelList { max-height: 50dvh; }
+  .modelRowMain { grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 10px; }
+  .listFooter, .detailFooter { flex-wrap: wrap; gap: 4px; padding-block: 8px; }
+  .parameterGrid { grid-template-columns: minmax(0, 1fr); }
+  .configRow { grid-template-columns: 70px minmax(0,1fr) auto; overflow-wrap: anywhere; }
+}

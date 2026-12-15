@@ -105,28 +105,28 @@ export function RequestLogsView({ stats, rows, labels, density = "default", load
               aria-label={row.ariaLabel}
               onClick={() => onOpenRow?.(row.id)}
             >
-              <span className={styles.time}>{row.time}</span>
-              <span className={styles.clientCell}>
+              <span data-label={labels.time} className={styles.time}>{row.time}</span>
+              <span data-label={labels.client} className={styles.clientCell}>
                 <strong title={row.client}>{row.client}</strong>
               </span>
-              <span className={styles.primaryCell}>
+              <span data-label={labels.modelInterface} className={styles.primaryCell}>
                 <strong title={row.model}>{row.model}</strong>
                 <small title={`${row.method} ${row.path}`}><b>{row.method}</b> {row.path}</small>
               </span>
-              <span className={styles.primaryCell}>
+              <span data-label={labels.channelAccount} className={styles.primaryCell}>
                 <strong>{row.channel}</strong>
                 <small>{row.account}</small>
               </span>
-              <span className={`${styles.status} ${row.status === "success" ? styles.success : styles.failure}`}>{row.statusLabel}</span>
-              <span className={styles.metricCell}>
+              <span data-label={labels.status} className={`${styles.status} ${row.status === "success" ? styles.success : styles.failure}`}>{row.statusLabel}</span>
+              <span data-label={labels.performance} className={styles.metricCell}>
                 <strong>
                   {row.duration}
                   {row.streaming ? <span className={styles.streamBadge}>{labels.stream}</span> : null}
                 </strong>
                 {row.detail ? <small>{row.detail}</small> : null}
               </span>
-              {renderToken ? <span className={styles.number}>{renderToken(row, index)}</span> : <span className={styles.number} title={row.tokenHint}>{row.tokens ?? "—"}</span>}
-              {renderCost ? <span className={styles.number}>{renderCost(row, index)}</span> : <span className={styles.number} title={row.costHint}>{row.cost ?? "—"}</span>}
+              {renderToken ? <span data-label={labels.token} className={styles.number}>{renderToken(row, index)}</span> : <span className={styles.number} title={row.tokenHint}>{row.tokens ?? "—"}</span>}
+              {renderCost ? <span data-label={labels.cost} className={styles.number}>{renderCost(row, index)}</span> : <span className={styles.number} title={row.costHint}>{row.cost ?? "—"}</span>}
             </button>
           )) : null}
         </div>

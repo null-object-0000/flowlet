@@ -89,3 +89,15 @@
   .page { overflow: auto; }
   .tableCard { min-width: 860px; }
 }
+
+@media (max-width: 760px) {
+  .page, .page:has(.toolbarSlot) { display: flex; flex-direction: column; height: auto; overflow: visible; }
+  .tableCard { min-width: 0; display: block; }
+  .head { display: none; }
+  .body { min-height: 160px; }
+  .page .row { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 10px; padding: 14px; }
+  .row > [data-label] { display: grid; justify-items: start; text-align: left; white-space: normal; overflow-wrap: anywhere; gap: 3px; }
+  .row > [data-label]::before { content: attr(data-label); font-size: 11px; font-weight: 400; color: var(--flowlet-color-text-tertiary); }
+  .row > span > * { max-width: 100%; }
+  .tableFooter { flex-wrap: wrap; padding: 10px; gap: 8px; }
+}

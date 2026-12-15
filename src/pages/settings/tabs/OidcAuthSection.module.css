@@ -394,3 +394,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+@media (max-width: 760px) {
+  .hero, .footer { flex-wrap: wrap; }
+  .heroText, .footerStatus { flex-basis: 60%; }
+}

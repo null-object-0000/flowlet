@@ -75,6 +75,24 @@
 .newSecret { min-width: 0; display: grid; gap: 12px; padding: 16px; border: 1px solid var(--semi-color-border); border-radius: 10px; }
 .newSecret code { overflow-wrap: anywhere; user-select: all; }
 
+@media (max-width: 760px) {
+  .webShell > div { grid-template-rows: auto 1fr; min-height: 100dvh; }
+  .webShell > div > aside { position: sticky; top: 0; z-index: 10; padding: 6px 12px; }
+  .webShell > div > main { padding-top: 12px; }
+  .webShell main { min-width: 0; grid-template-columns: minmax(0, 1fr); height: auto; overflow: visible; }
+  .webShell main > * { min-width: 0; }
+  :global(html) { scroll-padding-top: 64px; }
+  :global(.semi-sidesheet-inner) { max-width: 100vw; }
+  :global(.semi-sidesheet-content) { max-height: 100dvh; }
+  :global(.semi-sidesheet-body) { padding-inline: 14px; overflow-wrap: anywhere; }
+  :global(.semi-sidesheet-footer), :global(.semi-modal-footer) { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  :global(.semi-modal-content) { max-height: 92dvh; overflow-y: auto; }
+  :global(.semi-popover), :global(.semi-dropdown), :global(.semi-select-dropdown) { max-width: calc(100vw - 16px); overflow-x: auto; }
+  :global(.semi-input), :global(.semi-input-textarea) { font-size: 16px; }
+  :global(.semi-button), :global(.semi-select), :global(.semi-input-wrapper) { min-height: 36px; }
+  :global(.semi-page) { flex-wrap: wrap; max-width: 100%; }
+}
+
 .webShell[data-desktop="false"] { --flowlet-shell-top: 20px; }
 .webShell { --flowlet-shell-inline: clamp(16px, 1.5vw, 28px); }
 .endpoints { height: 100%; overflow: auto; scrollbar-width: thin; }

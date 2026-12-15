@@ -35,10 +35,13 @@ export function useResponsiveTablePageSize({
   useLayoutEffect(() => {
     if (!body) return;
 
+    // Mobile cards grow with their content. Measuring them to choose the page
+    // size would feed the rendered row count back into the next query.
+    const mobile = window.matchMedia?.("(max-width: 760px)");
     const update = (height: number) => {
       // A minimized/temporarily hidden window reports zero; keep the last useful size.
       if (height <= 0) return;
-      const nextPageSize = calculateTablePageSize(height, rowHeight, minPageSize, maxPageSize);
+      const nextPageSize = mobile?.matches ? initialPageSize : calculateTablePageSize(height, rowHeight, minPageSize, maxPageSize);
       setPageSize((current) => current === nextPageSize ? current : nextPageSize);
     };
     update(body.clientHeight);
@@ -48,8 +51,13 @@ export function useResponsiveTablePageSize({
       if (entry) update(entry.contentRect.height);
     });
     observer.observe(body);
-    return () => observer.disconnect();
-  }, [body, maxPageSize, minPageSize, rowHeight]);
+    const resize = () => update(body.clientHeight);
+    mobile?.addEventListener?.("change", resize);
+    return () => {
+      mobile?.removeEventListener?.("change", resize);
+      observer.disconnect();
+    };
+  }, [body, initialPageSize, maxPageSize, minPageSize, rowHeight]);
 
   return { bodyRef, pageSize };
 }

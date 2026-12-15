@@ -52,3 +52,7 @@
   width: 100%;
   flex: 1;
 }
+
+@media (max-width: 760px) {
+  .header { flex-wrap: wrap; gap: 6px; }
+}

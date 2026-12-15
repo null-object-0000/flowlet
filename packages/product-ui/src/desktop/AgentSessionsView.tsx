@@ -68,19 +68,19 @@ export function AgentSessionsView({ rows, labels, density = "default", loading =
           {loading ? Array.from({ length: loadingRowCount }, (_, index) => <SkeletonRow key={index} index={index} />) : null}
           {!loading ? rows.map((row, index) => (
             <button key={row.id} type="button" className={`${styles.grid} ${styles.row}`} aria-label={row.ariaLabel} onClick={() => onOpenRow?.(row.id)}>
-              <span className={styles.activityAt}>{row.activityAt}</span>
-              <span className={styles.session}>
+              <span data-label={labels.activity} className={styles.activityAt}>{row.activityAt}</span>
+              <span data-label={labels.session} className={styles.session}>
                 <strong title={row.title}>{row.title}</strong>
                 <small title={row.subtitle}>{row.subtitle}</small>
               </span>
-              <span className={styles.clientCell}>
+              <span data-label={labels.client} className={styles.clientCell}>
                 <strong title={row.client}>{row.client}</strong>
                 {row.clientSub ? <small title={row.clientSub}>{row.clientSub}</small> : null}
               </span>
-              {renderRequests ? <span className={styles.number}>{renderRequests(row, index)}</span> : <span className={styles.number} title={row.requestsTitle}>{row.requestsPrefix}{row.requests ?? "—"}</span>}
-              {renderToken ? <span className={styles.number}>{renderToken(row, index)}</span> : <span className={styles.number} title={row.tokenHint}>{row.tokens ?? "—"}</span>}
-              {renderCost ? <span className={styles.number}>{renderCost(row, index)}</span> : <span className={styles.number} title={row.costHint}>{row.cost ?? "—"}</span>}
-              <span className={styles.statusCell}>
+              {renderRequests ? <span data-label={labels.requests} className={styles.number}>{renderRequests(row, index)}</span> : <span className={styles.number} title={row.requestsTitle}>{row.requestsPrefix}{row.requests ?? "—"}</span>}
+              {renderToken ? <span data-label={labels.token} className={styles.number}>{renderToken(row, index)}</span> : <span className={styles.number} title={row.tokenHint}>{row.tokens ?? "—"}</span>}
+              {renderCost ? <span data-label={labels.cost} className={styles.number}>{renderCost(row, index)}</span> : <span className={styles.number} title={row.costHint}>{row.cost ?? "—"}</span>}
+              <span data-label={labels.status} className={styles.statusCell}>
                 <em className={styles[`tone_${row.statusTone}`]}>{row.status}</em>
                 <small className={row.statusTone === "running" ? styles.hintActive : ""}>{row.statusHint}</small>
               </span>

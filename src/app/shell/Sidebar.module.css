@@ -47,16 +47,19 @@
   padding-top: 10px;
   border-top: 1px solid var(--flowlet-color-border);
 }
+.mobileMenu { display: none; }
+
 @media (max-width: 760px) {
-  .inner { height: auto; gap: 8px; }
-  .brand { min-height: 32px; padding: 0; border: 0; }
-  .brandCopy { display: none; }
-  .nav { flex-direction: row; overflow-x: auto; margin: 0; gap: 4px; }
+  .inner { height: auto; max-height: calc(100dvh - 16px); overflow: auto; }
+  .brand { min-height: 44px; padding: 0; border: 0; }
+  .mobileMenu { display: flex; align-items: center; gap: 12px; flex: 1; min-height: 44px; border: 0; color: inherit; background: transparent; }
+  .mobileMenu strong { margin-right: auto; font-size: 17px; }
+  .mobileMenu span:last-child { font-size: 20px; }
+  .brandCopy, .navLabel, .inner[data-expanded="false"] :is(.nav, .footer) { display: none; }
+  .nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 8px 0; }
   .navGroup { display: contents; }
-  .navGroup + .navGroup { margin: 0; }
-  .navLabel { display: none; }
-  .nav a { flex: none; min-height: 44px; white-space: nowrap; }
-  .footer { padding: 0; border: 0; }
+  .inner a { min-height: 44px; padding: 6px; }
+  .footer { padding-top: 6px; }
 }
 
 .brandCopy h5 { font-size: 21px; letter-spacing: -.035em; }

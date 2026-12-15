@@ -36,3 +36,9 @@
   align-items: center;
   gap: 10px;
 }
+
+@media (max-width: 760px) {
+  .header { flex-wrap: wrap; align-items: flex-start; gap: 10px; }
+  .controls { max-width: 100%; flex-wrap: wrap; gap: 8px; }
+  .controls > * { max-width: 100%; }
+}

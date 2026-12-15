@@ -56,6 +56,16 @@ button.rowMain { cursor: pointer; }
   .grid > div { min-height: 240px; }
 }
 
+@media (max-width: 760px) {
+  .grid > div { min-height: 0; }
+  .header { flex-wrap: wrap; gap: 6px; }
+  .rowMain { gap: 6px; }
+  .rowCopy small { white-space: normal; }
+  .list { max-height: 60dvh; }
+  .row { gap: 6px; padding-inline: 8px; }
+  .agentSurfaces { grid-template-columns: minmax(0,1fr); }
+}
+
 .grid { gap: 14px; }
 .header { min-height: 30px; flex-wrap: wrap; row-gap: 4px; }
 .title { font-weight: 720; gap: 8px; }

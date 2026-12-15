@@ -50,3 +50,7 @@
 .unknownRequestsState span { max-width: 420px; color: var(--flowlet-color-text-secondary); font-size: 12px; line-height: 1.5; }
 .unknownRequestsFooter { min-height: 54px; padding: 8px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--flowlet-color-border); }
 .unknownRequestsFooter > span { color: var(--flowlet-color-text-tertiary); font-size: 12px; }
+
+@media (max-width: 760px) {
+  .unknownRequestRow { grid-template-columns: minmax(0,1fr) auto; }
+}

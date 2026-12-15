@@ -18,3 +18,11 @@
 .deviceTrigger { min-width: 0; max-width: min(420px,40vw); padding: 0; display: inline-flex; align-items: center; gap: 6px; border: 0; color: inherit; background: transparent; font: inherit; text-align: left; cursor: pointer; }.deviceTrigger > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }.deviceTrigger :global(.semi-icon) { flex: none; color: var(--flowlet-color-text-tertiary); font-size: 16px; }.deviceTrigger:hover { color: var(--flowlet-color-primary); }
 @media (max-width: 1100px) { .rangeTrigger { min-width: 145px; max-width: 190px; }.navigator { min-width: 150px; }.navigator strong { min-width: 88px; } }
 @media (max-width: 900px) { .filterToolbar { align-items: stretch; flex-wrap: wrap; }.searchField { width: 100% !important; } }
+
+@media (max-width: 760px) {
+  .timeScope, .toolbarActions, .refreshCluster { flex-wrap: wrap; height: auto; max-width: 100%; gap: 6px; }
+  .filterToolbar > * { min-width: 0; max-width: 100%; }
+  .toolbarSpacer { display: none; }
+  .filterToolbar :global(.semi-select) { flex: 1 1 124px; min-width: 0; }
+  .deviceTrigger { max-width: 100%; }
+}

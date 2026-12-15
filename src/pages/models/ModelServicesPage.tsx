@@ -337,7 +337,7 @@ export function ModelServicesPage() {
           stats: {},
           statsAria: t("模型服务统计"),
           currentVisible: t("当前显示 {visible} / 共 {total} 个模型", { visible: filtered.length, total: models.length }),
-          hint: t("选择模型后在右侧查看详情"),
+          hint: t("选择模型后查看详情"),
           ready: t("可用"),
           off: t("关闭"),
           empty: loading ? t("正在加载模型…") : (models.length ? t("没有匹配的模型") : t("暂无模型，请先添加渠道账号")),

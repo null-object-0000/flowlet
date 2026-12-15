@@ -150,6 +150,14 @@
   .dimensionTabs { width: 100%; overflow-x: auto; }
 }
 
+@media (max-width: 760px) {
+  .page { height: auto; overflow: visible; }
+  .cardHeader { gap: 10px; }
+  .page .rankHead, .page .rankRow { grid-template-columns: minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr) 14px; padding-inline: 8px; gap: 5px; }
+  .detailGrid { grid-template-columns: minmax(0,1fr); }
+  .rankPane { max-height: 60dvh; }
+}
+
 @media (min-width: 1000px) {
   .body[data-sparse="true"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .body[data-sparse="true"] .rankPane { border-right: 0; border-bottom: 1px solid var(--flowlet-color-border); }

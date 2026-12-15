@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Typography } from "@douyinfe/semi-ui-19";
 import {
   IconHistogram,
@@ -11,7 +11,7 @@ import {
   IconLink,
   IconSetting,
 } from "@douyinfe/semi-icons";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import { QuickJump } from "./QuickJump";
 import navStyles from "./Nav.module.css";
 import styles from "./Sidebar.module.css";
@@ -51,13 +51,27 @@ const navGroups: Array<{
 
 export function Sidebar({ availableRoutes }: { availableRoutes?: readonly string[] } = {}) {
   const { t } = useAppPreferences();
+  const { pathname } = useLocation();
+  const [expanded, setExpanded] = useState(false);
   const groups = navGroups.map((group) => ({
     ...group, items: group.items.filter((item) => !availableRoutes || availableRoutes.includes(item.to)),
   })).filter((group) => group.items.length > 0);
+  const activeLabel = groups.flatMap(group => group.items).find(item => item.to === pathname)?.label ?? "应用设置";
+  const closeMenu = () => {
+    setExpanded(false);
+    if (window.matchMedia?.("(max-width: 760px)")?.matches) window.scrollTo(0, 0);
+  };
   return (
-    <div className={styles.inner}>
+    <div className={styles.inner} data-expanded={expanded}
+      onKeyDown={(event) => { if (event.key === "Escape") setExpanded(false); }}>
       <div className={styles.brand}>
         <FlowletLogo variant="brand" />
+        <button type="button" className={styles.mobileMenu} aria-label={t("主导航")} aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}>
+          <strong>Flowlet</strong>
+          <span>{t(activeLabel)}</span>
+          <span aria-hidden="true">{expanded ? "✕" : "☰"}</span>
+        </button>
         <div className={styles.brandCopy}>
           <Title heading={5} style={{ margin: 0 }}>Flowlet</Title>
           <Text type="tertiary" size="small">v{__FLOWLET_APP_VERSION__}</Text>
@@ -74,6 +88,7 @@ export function Sidebar({ availableRoutes }: { availableRoutes?: readonly string
               <NavLink
                 key={item.to}
                 to={item.to}
+                onClick={closeMenu}
                 end={item.to === "/"}
                 className={({ isActive }) => (isActive ? navStyles.active : navStyles.link)}
               >
@@ -86,7 +101,7 @@ export function Sidebar({ availableRoutes }: { availableRoutes?: readonly string
         ))}
       </nav>
       <div className={styles.footer}>
-        <NavLink to="/settings" className={({ isActive }) => (isActive ? navStyles.active : navStyles.link)}>
+        <NavLink to="/settings" onClick={closeMenu} className={({ isActive }) => (isActive ? navStyles.active : navStyles.link)}>
           <span className={navStyles.icon} aria-hidden="true"><IconSetting /></span>
           {t("应用设置")}
         </NavLink>

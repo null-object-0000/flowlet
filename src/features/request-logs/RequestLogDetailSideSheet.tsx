@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button, CodeHighlight, JsonViewer, SideSheet, Tabs, Tag, Toast, Tooltip } from "@douyinfe/semi-ui-19";
-import { IconCopy, IconExternalOpen, IconRefresh } from "@douyinfe/semi-icons";
+import { IconChevronUp, IconChevronDown, IconCopy, IconExternalOpen, IconRefresh } from "@douyinfe/semi-icons";
 import type { RequestLogRow } from "../../domains/request-log/types";
 import { copyText } from "../../shared/ui/copyText";
 import {
@@ -28,10 +28,32 @@ import { DETAIL_SHEET_WIDTH } from "../../shared/ui/drawerWidth";
 const JSON_VIEWER_OPTIONS = { readOnly: true, autoWrap: true } as const;
 type Translate = (source: string, variables?: Record<string, string | number>) => string;
 
-export function RequestLogDetailSideSheet({ requestId, onClose, onNavigate }: { requestId: string; onClose: () => void; onNavigate?: (path: string) => void }) {
+type RequestNavigation = { index: number; count: number; onChange: (index: number) => void };
+
+export function RequestLogDetailSideSheet({ requestId, onClose, onNavigate, navigation }: {
+  requestId: string;
+  onClose: () => void;
+  onNavigate?: (path: string) => void;
+  navigation?: RequestNavigation;
+}) {
   const { language, t } = useAppPreferences();
   const detail = useRequestLogDetail(requestId);
   const [selectedAttemptId, setSelectedAttemptId] = useState<string | null>(null);
+  const [tab, setTab] = useState("overview");
+  useEffect(() => {
+    if (!navigation) return;
+    const move = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable=true], [role=tab], [role=tree], pre")) return;
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      const next = navigation.index + (event.key === "ArrowUp" ? -1 : 1);
+      if (next < 0 || next >= navigation.count) return;
+      event.preventDefault();
+      navigation.onChange(next);
+    };
+    window.addEventListener("keydown", move);
+    return () => window.removeEventListener("keydown", move);
+  }, [navigation]);
   const rows = detail.data ?? [];
   const finalRow = rows.length ? rows[rows.length - 1] : undefined;
   const selectedRow = rows.find((row) => row.id === selectedAttemptId) ?? finalRow;
@@ -40,10 +62,22 @@ export function RequestLogDetailSideSheet({ requestId, onClose, onNavigate }: { 
 
   return (
     <SideSheet
+      closeOnEsc
       visible
       motion={false}
       width={DETAIL_SHEET_WIDTH}
-      title={finalRow ? <DetailTitle row={finalRow} requestId={requestId} /> : <div className={styles.title}><strong>{t("请求详情")}</strong><span>{requestId}</span></div>}
+      title={<div className={styles.heading}>
+        {finalRow ? <DetailTitle row={finalRow} requestId={requestId} /> : <div className={styles.title}><strong>{t("请求详情")}</strong><span>{requestId}</span></div>}
+        {navigation && (
+          <div className={styles.navigation}>
+            <Button aria-label={t("上一条请求")} title={t("上一条请求") + " ↑"} theme="borderless" icon={<IconChevronUp />}
+              disabled={navigation.index === 0} onClick={() => navigation.onChange(navigation.index - 1)} />
+            <span aria-live="polite">{navigation.index + 1} / {navigation.count}</span>
+            <Button aria-label={t("下一条请求")} title={t("下一条请求") + " ↓"} theme="borderless" icon={<IconChevronDown />}
+              disabled={navigation.index + 1 === navigation.count} onClick={() => navigation.onChange(navigation.index + 1)} />
+          </div>
+        )}
+      </div>}
       onCancel={onClose}
       footer={null}
       bodyStyle={{ padding: 0 }}
@@ -57,7 +91,9 @@ export function RequestLogDetailSideSheet({ requestId, onClose, onNavigate }: { 
         <Tabs
           className={styles.tabs}
           type="line"
-          defaultActiveKey="overview"
+          key={requestId}
+          activeKey={tab}
+          onChange={setTab}
           tabPaneMotion={false}
           keepDOM={false}
         >

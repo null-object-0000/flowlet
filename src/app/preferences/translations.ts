@@ -1,6 +1,19 @@
 export type AppLanguage = "zh-CN" | "en-US";
 
 const english: Record<string, string> = {
+  "快速跳转": "Quick jump",
+  "搜索页面、模型或上游版本": "Search pages, models or upstream versions",
+  "没有匹配的页面或模型": "No matching pages or models",
+  "模型列表加载失败": "Could not load models",
+  "{availableModels} / {totalModels} 个上游版本 · {availableAccounts} / {totalAccounts} 个账号": "Versions {availableModels}/{totalModels} · Accounts {availableAccounts}/{totalAccounts}",
+  "暂时无法检查最新版本": "Unable to check for updates",
+  "已选 {count} 个上游版本": "{count} upstream versions selected",
+  "未选择模型，保存后此账号不提供模型服务。": "No models selected. This account will not serve any models.",
+  "填写连接信息后拉取模型，勾选要开放的版本。": "Enter connection details, fetch models and select the versions to serve.",
+  "切换模型会立即写入全局配置。": "Changing a model immediately updates your global configuration.",
+  "配置已写入，请重启 {name} 后发起请求。": "Configuration saved. Restart {name} and send a request.",
+  "上一条请求": "Previous request",
+  "下一条请求": "Next request",
   "添加 Antigravity": "Add Antigravity",
   "Antigravity 账号授权": "Antigravity account authorization",
   "授权 {name} 账号，用于查看订阅额度": "Authorize {name} to view subscription quota",
@@ -223,7 +236,7 @@ const english: Record<string, string> = {
   "Agent 原生缓存输入": "Native Agent cached input",
   "未知 / 待识别": "Unknown / pending",
   "{count} 次请求暂未识别 Token，可在数据完整性检查中尝试修复。": "Tokens are unavailable for {count} requests. Try repairing them in Data Integrity Check.",
-  "当前范围内所有请求均包含可统计 Token；来源级评分将在同步数据支持后进一步细分。": "All requests in this range contain measurable tokens. Source-level scoring will be refined when synced data supports it.",
+  "当前范围内所有请求均包含可统计 Token。": "All requests in this range contain measurable tokens.",
   "暂无选定时间数据": "No data for the selected time",
   "选择有数据的日期或时段后查看详情": "Select a date or time slot with data to view details",
   "指定设备": "Selected device",

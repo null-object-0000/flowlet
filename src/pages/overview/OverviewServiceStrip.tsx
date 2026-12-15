@@ -59,7 +59,7 @@ export function OverviewServiceStrip({ status, phase, bindConfig, baseUrl, today
     <OverviewServiceStripView
       model={{
         running,
-        statusTitle: getProxyPhaseLabel(phase),
+        statusTitle: t(getProxyPhaseLabel(phase)),
         statusSubtitle: `${t(proxyScope === "remote" ? "远程代理" : "本地代理")} · ${uptimeText ? t("已运行 {time}", { time: uptimeText }) : t("已停止")}`,
         statusTooltip: startedAtTitle,
         usageLabel: t("今日消耗"),

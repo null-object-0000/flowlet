@@ -49,7 +49,7 @@ export function OverviewAgentAccessCard({ baseUrl, clientToken }: Props) {
   const applyGlobalConfig = async (options?: AgentGlobalConfigOptions) => {
     try {
       await activeGlobalConfig.apply.mutateAsync(options);
-      Toast.success(t("{name} 已全局接入 Flowlet", { name: activeAgentName }));
+      Toast.success(t("配置已写入，请重启 {name} 后发起请求。", { name: activeAgentName }));
     } catch (error) {
       Toast.error(t("写入 {name} 全局配置失败：{message}", { name: activeAgentName, message: errorMessage(error) }));
     }

@@ -45,7 +45,7 @@
 .resourceHeading { display: flex; align-items: center; gap: 9px; }
 .syncModeSection { display: grid; gap: 8px; }
 .syncModeLabel { color: var(--semi-color-text-1); font-size: 13px; font-weight: 600; }
-.autoBadge, .manualBadge { padding: 2px 7px; border-radius: 10px; font-size: 11px; }
+.autoBadge, .manualBadge { padding: 2px 7px; border-radius: 10px; font-size: var(--flowlet-font-size-caption); }
 .autoBadge { color: var(--semi-color-success); background: var(--semi-color-success-light-default); }
 .manualBadge { color: var(--semi-color-warning); background: var(--semi-color-warning-light-default); }
 .balanceRow { display: flex; align-items: center; justify-content: space-between; }
@@ -61,7 +61,7 @@
 .longCatSummaryGrid > div { min-width: 0; padding: 0 12px; border-left: 1px solid var(--flowlet-color-border); display: grid; align-content: center; gap: 4px; }
 .longCatSummaryGrid > div:first-child { padding-left: 0; border-left: 0; }
 .longCatSummaryGrid > div:last-child { padding-right: 0; }
-.longCatSummaryGrid small { color: var(--semi-color-text-2); font-size: 11px; }
+.longCatSummaryGrid small { color: var(--semi-color-text-2); font-size: var(--flowlet-font-size-caption); }
 .longCatSummaryGrid strong { color: var(--semi-color-text-0); font-size: 13px; font-weight: 600; }
 .longCatRemaining strong { font-size: 18px; white-space: nowrap; }
 .longCatProgress > strong { color: var(--semi-color-text-1); font-size: 12px; }
@@ -89,7 +89,7 @@
 .connectionScopeHeader { min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .connectionScopeHeader > span { min-width: 0; display: grid; gap: 3px; }
 .connectionScopeHeader strong { color: var(--semi-color-text-0); font-size: 13px; }
-.connectionScopeHeader small { color: var(--semi-color-text-2); font-size: 11px; line-height: 1.4; }
+.connectionScopeHeader small { color: var(--semi-color-text-2); font-size: var(--flowlet-font-size-caption); line-height: 1.4; }
 .urlGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .scrapePanel { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--flowlet-color-border); border-radius: 8px; background: var(--semi-color-bg-2); }
 .scrapeToolbar { display: flex; align-items: center; gap: 12px; }
@@ -132,6 +132,9 @@
 .scrapeHint { color: var(--semi-color-text-2); font-size: 12px; line-height: 1.5; }
 .modelHeading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .modelHeading > span { display: grid; gap: 4px; }
+.modelHeading small { color: var(--flowlet-color-text-secondary); font-size: var(--flowlet-font-size-body-compact); line-height: var(--flowlet-line-height-body-compact); }
+.basicFields, .channelRow { --semi-color-fill-0: var(--flowlet-color-surface-muted); }
+.field:focus-within { color: var(--flowlet-color-text); }
 .modelHeading > button { flex-shrink: 0; margin-top: 2px; }
 .modelList { padding: 4px 0; display: grid; gap: 2px; align-content: start; }
 .modelItem { display: grid; grid-template-columns: auto minmax(0, 1.15fr) minmax(0, 1fr); align-items: center; column-gap: 12px; min-width: 0; min-height: 36px; padding: 0 10px; border-radius: 6px; cursor: pointer; }
@@ -149,8 +152,9 @@
 .modelUnsupported:hover { background: transparent; }
 .modelUnsupported .modelName { color: var(--semi-color-text-2); }
 .modelPagination { display: flex; justify-content: center; margin-top: 8px; }
-.footer { width: 100%; display: grid; grid-template-columns: 1fr 1fr 1.15fr; gap: 12px; }
-.footer button { height: 40px; }
+.footer { width: 100%; display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.footer button { min-width: 96px; height: 36px; }
+.footer button:first-child { margin-right: auto; }
 @media (max-width: 620px) {
   .channelRow, .modeOptions, .resourceGrid, .basicFields, .urlGrid { grid-template-columns: 1fr; }
   .modelItem { grid-template-columns: auto minmax(0, 1fr); row-gap: 2px; padding-top: 5px; padding-bottom: 5px; }

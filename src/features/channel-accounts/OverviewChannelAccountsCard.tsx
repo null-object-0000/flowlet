@@ -153,7 +153,7 @@ export function OverviewChannelAccountsCard({ accounts, channels, snapshots, cod
                 {hasSecondary && <span className={styles.resourceSecondary} title={resourceParts.secondary}>{resourceParts.secondary}</span>}
               </span>}
               onClick={() => isCodex ? onOpenCodexAgent?.(codexReport?.account_id ?? "") : onEdit(account.id)}
-              trailing={status.label ? <Tag color={status.color}>{status.label}</Tag> : null}
+              trailing={status.color === "green" ? status.label : <Tag color={status.color}>{status.label}</Tag>}
               actions={!isCodex ? (
                 <Dropdown
                   trigger="click"
@@ -207,7 +207,7 @@ export function OverviewChannelAccountsCard({ accounts, channels, snapshots, cod
                 onClick={() => onCreate(channel.id)}
               >
                 <ChannelBrandLogo channelId={channel.id} name={channel.name} />
-                <span><strong>{channel.name}</strong><small>{t("添加账号")}</small></span>
+                <strong>{channel.name}</strong>
                 <IconPlus aria-hidden="true" />
               </button>
             ))}

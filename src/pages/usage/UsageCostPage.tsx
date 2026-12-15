@@ -337,7 +337,7 @@ export function UsageCostPage() {
       unknownValue: formatConfidence(value.unknownShare),
       notice: value.unknownCount > 0
         ? t("{count} 次请求暂未识别 Token，可在数据完整性检查中尝试修复。", { count: formatInteger(value.unknownCount, language) })
-        : t("当前范围内所有请求均包含可统计 Token；来源级评分将在同步数据支持后进一步细分。"),
+        : t("当前范围内所有请求均包含可统计 Token。"),
       noticeActionable: value.unknownCount > 0,
       ariaLabel: t("Token 已识别 {score}", { score: scoreLabel }),
     };

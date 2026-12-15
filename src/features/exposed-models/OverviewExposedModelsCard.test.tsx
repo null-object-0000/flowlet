@@ -58,8 +58,8 @@ describe("OverviewExposedModelsCard", () => {
 
     expect(screen.getByText("开放模型")).toBeInTheDocument();
     expect(screen.getByText("共 2 个模型")).toBeInTheDocument();
-    expect(screen.getByText("1 / 2 个模型可用 · 1 / 2 个账号可用")).toBeInTheDocument();
-    expect(screen.getByText("1 / 1 个模型可用 · 1 / 1 个账号可用")).toBeInTheDocument();
+    expect(screen.getByText("1 / 2 个上游版本 · 1 / 2 个账号")).toBeInTheDocument();
+    expect(screen.getByText("1 / 1 个上游版本 · 1 / 1 个账号")).toBeInTheDocument();
     expect(screen.queryByText("OpenAI / Anthropic")).not.toBeInTheDocument();
     expect(screen.queryByText("Responses")).not.toBeInTheDocument();
     expect(screen.getByText("部分可用")).toBeInTheDocument();
@@ -100,7 +100,7 @@ it("counts routes only for protocols supported by the channel", () => {
     channels={[{ id: "openai-api", name: "ChatGPT API", supported_protocols: ["openai", "responses"] } as ChannelPreset]}
     onManage={vi.fn()} onOpenModel={vi.fn()}
   />);
-  expect(screen.getByText("1 / 2 个模型可用 · 1 / 1 个账号可用")).toBeInTheDocument();
+  expect(screen.getByText("1 / 2 个上游版本 · 1 / 1 个账号")).toBeInTheDocument();
 });
 
 it("hides legacy aggregate route names that are no longer canonical models", () => {
@@ -115,4 +115,13 @@ it("hides legacy aggregate route names that are no longer canonical models", () 
   );
   expect(screen.getByText("共 0 个模型")).toBeInTheDocument();
   expect(screen.queryByText("flowlet-pro")).not.toBeInTheDocument();
+});
+
+it("distinguishes disabled routes from enabled routes without a usable account", () => {
+  render(<OverviewExposedModelsCard
+    routes={[{ ...routes[0], enabled: false }, { ...routes[3], account_id: "a2" }]}
+    accounts={accounts} channels={channels} onManage={vi.fn()} onOpenModel={vi.fn()}
+  />);
+  expect(screen.getByText("已停用")).toBeInTheDocument();
+  expect(screen.getByText("无可用账号")).toBeInTheDocument();
 });

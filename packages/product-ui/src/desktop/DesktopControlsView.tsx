@@ -52,8 +52,7 @@ export function DesktopRefreshControlView({ autoRefresh, isFetching, liveLabel, 
   const activeLabel = autoRefresh ? liveLabel : pausedLabel;
   return <div className={styles.refreshCluster}>
     <button type="button" className={`${styles.refreshToggle} ${autoRefresh ? styles.live : ""}`} onClick={onToggleAutoRefresh} aria-pressed={autoRefresh} aria-label={String(activeLabel)}><i />{activeLabel}</button>
-    <Tooltip content={refreshLabel}><Button aria-label={String(refreshLabel)} icon={<IconRefresh />} type="tertiary" theme="borderless" loading={delayedFetching || manualFeedback} onClick={handleRefresh} /></Tooltip>
-    {timingLabel ? <span className={styles.refreshTiming} aria-live="polite">{timingLabel}</span> : null}
+    <Tooltip content={timingLabel ? <>{refreshLabel} · {timingLabel}</> : refreshLabel}><Button aria-label={String(refreshLabel)} icon={<IconRefresh />} type="tertiary" theme="borderless" loading={delayedFetching || manualFeedback} onClick={handleRefresh} /></Tooltip>
   </div>;
 }
 

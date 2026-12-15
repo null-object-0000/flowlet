@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { Button, Modal, Toast } from "@douyinfe/semi-ui-19";
 import { IconCopy, IconInfoCircle } from "@douyinfe/semi-icons";
 import { ModelsServiceCapabilityListView, ModelsServiceDetailView, ModelsServiceInfoBannerView, ModelsServiceMetricGridView, ModelsServiceRefreshActionView, ModelsServiceRouteOverviewView, ModelsServiceSectionView, ModelsServiceTabContentView, ModelsServiceToolbarView, ModelsServiceView, type ModelsServiceItemModel, type ModelsServiceRouteModel } from "@flowlet/product-ui";
@@ -175,6 +175,7 @@ export function ModelServicesPage() {
   const syncModelCatalogs = useModelCatalogsSync();
   const actions = useModelActions();
   const [searchParams] = useSearchParams();
+  const navigationKey = useLocation().key;
   const [search, setSearch] = useState("");
   const [channelFilter, setChannelFilter] = useState("all");
   // 支持从概览页「开放模型」入口跳转并自动选中对应模型（?model=<规范模型 ID>）。
@@ -190,11 +191,20 @@ export function ModelServicesPage() {
   );
 
   useEffect(() => {
-    if (filtered.length === 0) setSelectedModel(null);
+    if (filtered.length === 0) return;
     else if (!selectedModel || !filtered.some((model) => model.publicModel === selectedModel)) {
       setSelectedModel(filtered[0].publicModel);
     }
   }, [filtered, selectedModel]);
+
+  // 同页快速跳转也要重新定位，并清除可能遮住目标的旧筛选。
+  useEffect(() => {
+    const target = searchParams.get("model");
+    if (!target) return;
+    setSearch("");
+    setChannelFilter("all");
+    setSelectedModel(target);
+  }, [navigationKey, searchParams]);
 
   const selected = filtered.find((model) => model.publicModel === selectedModel) ?? null;
   const busyModel = actions.toggleExposedModel.isPending
@@ -299,7 +309,7 @@ export function ModelServicesPage() {
   return (
     <main className={styles.page}>
       <PageHeader title={t("模型服务")} subtitle={t("管理对外模型、渠道能力与请求路由")}>
-        <ModelsServiceRefreshActionView label={t("刷新模型")} onClick={import.meta.env.MODE === "web" ? refresh : openSyncPresets} loading={syncPending} />
+        <ModelsServiceRefreshActionView label={t(import.meta.env.MODE === "web" ? "刷新数据" : "同步渠道预设")} onClick={import.meta.env.MODE === "web" ? refresh : openSyncPresets} loading={syncPending} />
       </PageHeader>
 
       {error ? <div className={styles.state}><strong>{t("模型服务加载失败")}</strong><span>{error.message}</span><Button onClick={refresh}>{t("重试")}</Button></div> : null}

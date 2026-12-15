@@ -107,9 +107,9 @@ function ConfidenceBreakdown({ confidence, compact = false }: { confidence: Usag
   </div>;
 }
 
-function ConfidenceSummary({ confidence, compact = false }: { confidence: UsageStatisticsConfidenceModel; compact?: boolean }) {
+function ConfidenceSummary({ confidence }: { confidence: UsageStatisticsConfidenceModel }) {
   return <div className={styles.confidenceSummary}>
-    <div className={`${styles.confidenceRing} ${compact ? styles.confidenceRingCompact : ""}`} style={{ "--confidence-degrees": `${confidence.scoreDegrees}deg` } as CSSProperties} aria-label={confidence.ariaLabel}>
+    <div className={styles.confidenceRing} style={{ "--confidence-degrees": `${confidence.scoreDegrees}deg` } as CSSProperties} aria-label={confidence.ariaLabel}>
       <strong>{confidence.scoreLabel}</strong>
     </div>
     <div><strong>{confidence.recognizedLabel}</strong><span>{confidence.recognizedHint}</span></div>
@@ -204,8 +204,8 @@ export function UsageStatisticsView({ stats, cells, confidence, detail, labels, 
         })}</div>
         {detail.confidence ? <section className={styles.selectedConfidence}>
           <header><strong>{labels.confidenceTitle}</strong><span>{detail.confidence.scoreLabel}</span></header>
-          <div className={styles.selectedConfidenceOverview}><ConfidenceSummary confidence={detail.confidence} compact /><ConfidenceBreakdown confidence={detail.confidence} compact /></div>
-          <ConfidenceNotice confidence={detail.confidence} onClick={() => onConfidenceNotice?.("selected")} />
+          <ConfidenceBreakdown confidence={detail.confidence} compact />
+          {detail.confidence.noticeActionable && <ConfidenceNotice confidence={detail.confidence} onClick={() => onConfidenceNotice?.("selected")} />}
         </section> : null}
       </article> : <article className={`${styles.detailCard} ${styles.detailEmpty}`}><div className={styles.emptyVisual}><IconBarChartVStroked size="extra-large" /></div><div className={styles.emptyCopy}><span>{labels.emptyLabel ?? "Token"}</span><strong>{labels.emptyTitle ?? labels.selectHint}</strong><small>{labels.selectHint}</small></div></article>}
     </aside>

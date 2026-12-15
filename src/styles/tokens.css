@@ -27,7 +27,7 @@
   --flowlet-color-page: #eef1f5;
   --flowlet-color-main-bg: rgba(245, 247, 250, 0.9);
   --flowlet-color-sidebar-bg: rgba(243, 245, 248, 0.96);
-  --flowlet-color-surface: rgba(252, 252, 253, 0.94);
+  --flowlet-color-surface: #fff;
   --flowlet-color-surface-strong: #fafbfc;
   --flowlet-color-surface-muted: #f3f5f7;
   --flowlet-color-border: rgba(33, 45, 66, 0.09);
@@ -47,10 +47,10 @@
   --flowlet-color-warning-text: #6f4a14;
   --flowlet-color-warning-strong: #7a4a0c;
   --flowlet-color-shell-glow: rgba(220, 228, 240, 0.3);
-  --flowlet-radius-control: 7px;
-  --flowlet-radius-card: 12px;
-  --flowlet-radius-dialog: 16px;
-  --flowlet-shadow-card: 0 10px 24px rgba(43, 57, 83, 0.06), 0 2px 8px rgba(43, 57, 83, 0.04);
+  --flowlet-radius-control: 6px;
+  --flowlet-radius-card: 10px;
+  --flowlet-radius-dialog: 12px;
+  --flowlet-shadow-card: 0 2px 5px rgba(43, 57, 83, 0.045);
   --flowlet-shadow-floating: 0 24px 70px rgba(22, 34, 58, 0.2);
   --flowlet-card-padding: 16px;
   --flowlet-control-height: 36px;
@@ -120,7 +120,7 @@ body[theme-mode="dark"] {
   --flowlet-color-warning-text: #e8c582;
   --flowlet-color-warning-strong: #ffd78b;
   --flowlet-color-shell-glow: rgba(45, 91, 160, 0.18);
-  --flowlet-shadow-card: 0 12px 28px rgba(0, 0, 0, 0.2), 0 2px 8px rgba(0, 0, 0, 0.16);
+  --flowlet-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.12);
   --flowlet-shadow-floating: 0 28px 80px rgba(0, 0, 0, 0.5);
 
   --semi-color-primary: var(--flowlet-color-primary);

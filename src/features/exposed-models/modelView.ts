@@ -7,6 +7,7 @@ export type OverviewExposedModel = {
   publicModel: string;
   channelId: string | null;
   channelName: string | null;
+  enabled: boolean;
   availableModelCount: number;
   candidateModelCount: number;
   availableAccountCount: number;
@@ -53,6 +54,7 @@ export function buildOverviewExposedModels(
         publicModel,
         channelId: ownerChannelId,
         channelName: ownerChannelId ? channelById.get(ownerChannelId)?.name ?? ownerChannelId : null,
+        enabled: modelRoutes.some((route) => route.enabled),
         availableModelCount: availableModels.size,
         candidateModelCount: candidateModels.size,
         availableAccountCount: availableAccounts.size,

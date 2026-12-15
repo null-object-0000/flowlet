@@ -12,6 +12,7 @@ import {
   IconSetting,
 } from "@douyinfe/semi-icons";
 import { NavLink } from "react-router-dom";
+import { QuickJump } from "./QuickJump";
 import navStyles from "./Nav.module.css";
 import styles from "./Sidebar.module.css";
 import { useAppPreferences } from "../preferences/AppPreferences";
@@ -62,6 +63,8 @@ export function Sidebar({ availableRoutes }: { availableRoutes?: readonly string
           <Text type="tertiary" size="small">v{__FLOWLET_APP_VERSION__}</Text>
         </div>
       </div>
+
+      <QuickJump routes={[...groups.flatMap(group => group.items), { to: "/settings", label: "应用设置", icon: <IconSetting /> }]} />
 
       <nav className={styles.nav} aria-label={t("主导航")}>
         {groups.map((group) => (

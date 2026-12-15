@@ -39,7 +39,9 @@ export function RequestLogsPage() {
   const [filter, setFilter] = useState<RequestLogFilter>(() => ({ ...DEFAULT_REQUEST_LOG_FILTER, search: initialSearch }));
   const [searchDraft, setSearchDraft] = useState(initialSearch);
   const refresh = useRefreshControl({ intervalMs: 5_000 });
-  const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
+  // 打开时固定这一页的顺序，实时刷新插入的新请求不会打断连续查看。
+  const [selection, setSelection] = useState<{ ids: string[]; index: number } | null>(null);
+  const selectedRequestId = selection?.ids[selection.index];
   const [clearOpen, setClearOpen] = useState(false);
   const [clientSelectValue, setClientSelectValue] = useState("__all__");
   const { bodyRef, pageSize } = useResponsiveTablePageSize({ rowHeight: 45, initialPageSize: DEFAULT_REQUEST_LOG_FILTER.pageSize });
@@ -251,16 +253,24 @@ export function RequestLogsPage() {
             <Pagination total={page?.total ?? 0} currentPage={filter.page} pageSize={filter.pageSize} onPageChange={(pageNumber) => apply({ page: pageNumber })} />
           </>
         )}
-        onOpenRow={setSelectedRequestId}
+        onOpenRow={(id) => {
+          const ids = [...new Set((page?.rows ?? []).map((item) => item.request_id))];
+          const index = ids.indexOf(id);
+          if (index >= 0) setSelection({ ids, index });
+        }}
       />
 
-      {selectedRequestId ? (
+      {selection && selectedRequestId ? (
         <RequestLogDetailSideSheet
-          key={selectedRequestId}
+          navigation={selection.ids.length > 1 ? {
+            index: selection.index,
+            count: selection.ids.length,
+            onChange: (index) => setSelection({ ...selection, index }),
+          } : undefined}
           requestId={selectedRequestId}
-          onClose={() => setSelectedRequestId(null)}
+          onClose={() => setSelection(null)}
           onNavigate={(path) => {
-            setSelectedRequestId(null);
+            setSelection(null);
             navigate(path);
           }}
         />

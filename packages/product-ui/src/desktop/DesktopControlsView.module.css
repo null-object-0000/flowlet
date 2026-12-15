@@ -1,7 +1,6 @@
 .refreshCluster { display: flex; align-items: center; gap: 8px; flex: none; }
 .refreshToggle { height: 32px; padding: 0 10px; display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--flowlet-color-border); border-radius: 8px; color: var(--flowlet-color-text-secondary); background: var(--flowlet-color-surface); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
 .refreshToggle i { width: 7px; height: 7px; border-radius: 50%; background: var(--flowlet-color-text-tertiary); }.refreshToggle.live i { background: var(--flowlet-color-success); box-shadow: 0 0 0 4px rgba(47,166,74,.1); }
-.refreshTiming { color: var(--flowlet-color-text-tertiary); font-size: var(--flowlet-font-size-caption, 12px); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .filterToolbar { min-height: 42px; padding: 5px; display: flex; align-items: center; gap: 8px; border: 1px solid var(--flowlet-color-border); border-radius: 10px; background: var(--flowlet-color-surface); box-shadow: 0 5px 16px rgba(43,57,83,.035); }
 .filterToolbar :global(.semi-input-wrapper), .filterToolbar :global(.semi-select) { height: 32px; flex: none; border-color: var(--flowlet-color-border-strong); background: var(--flowlet-color-surface-muted); }
 .searchField { width: 280px; flex: none; }.segmented { padding: 3px; display: flex; gap: 2px; border-radius: 7px; background: var(--semi-color-fill-0); }

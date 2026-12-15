@@ -26,6 +26,10 @@
   background: var(--flowlet-color-surface);
 }
 
+.section summary { cursor: pointer; }
+.section > summary { font-size: var(--flowlet-font-size-section-title); font-weight: 600; }
+.section[open] > summary { margin-bottom: 8px; }
+.writeHint { display: block; margin-top: 14px; color: var(--flowlet-color-text-secondary); font-size: var(--flowlet-font-size-caption); }
 .sectionHeader {
   display: flex;
   align-items: center;
@@ -42,7 +46,7 @@
 
 .section h5,
 .tip h5 {
-  margin: 8px 0 0;
+  margin: 0;
 }
 
 .configRow {
@@ -625,7 +629,11 @@
 }
 
 @media (max-width: 600px) {
-  .sectionHeader {
+  .section summary { cursor: pointer; }
+.section > summary { font-size: var(--flowlet-font-size-section-title); font-weight: 600; }
+.section[open] > summary { margin-bottom: 8px; }
+.writeHint { display: block; margin-top: 14px; color: var(--flowlet-color-text-secondary); font-size: var(--flowlet-font-size-caption); }
+.sectionHeader {
     align-items: flex-start;
     flex-direction: column;
   }

@@ -579,7 +579,7 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
           )}
         </section>
 
-        {!isSubscriptionCreate ? (
+        {!isSubscriptionCreate && (isEdit || !(isLongCatHybrid || autoSyncBalance || isZhipuPayAsYouGo)) ? (
         <section className={styles.section}>
           <div className={`${styles.sectionHeading} ${styles.resourceModeHeading}`}>
             <span><h3>{t("资源模式")}</h3><small>{t(isOpenRouter ? (hasManagementKey ? "按量付费，自动同步账户 Credits" : "按量付费，自动同步 API Key 消费限额") : autoSyncBalance ? "按量付费，余额自动同步" : isLongCatHybrid ? "优先使用资源包，用尽后自动扣除余额" : isQwenTokenPlan ? "订阅额度自动同步" : isZhipuPayAsYouGo ? "按量付费，余额与额度包自动同步" : hasCustomScrape ? "按量付费，余额与用量自动同步" : resourceOptions.length ? "选择资源类型以及资源信息的维护方式" : "手动维护按量付费余额")}</small></span>
@@ -704,7 +704,13 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
             <div className={styles.modelHeading}>
               <span>
                 <h3>{t("开放模型")}</h3>
-                <small>{t("拉取上游模型后勾选要通过本账号开放的模型；不支持的模型不可选，一个都不选则该账号不开放任何模型")}</small>
+                <small aria-live="polite">
+                  {candidates == null
+                    ? t("填写连接信息后拉取模型，勾选要开放的版本。")
+                    : selectedSet.size > 0
+                      ? t("已选 {count} 个上游版本", { count: selectedSet.size })
+                      : draft.exposed_models != null ? t("未选择模型，保存后此账号不提供模型服务。") : null}
+                </small>
               </span>
               <Button
                 size="small"
@@ -715,9 +721,7 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
                 {t("拉取模型列表")}
               </Button>
             </div>
-            {candidates == null ? (
-              <span className={styles.packEmpty}>{t("尚未拉取模型列表，点击“拉取模型列表”从渠道获取。")}</span>
-            ) : candidates.length === 0 ? (
+            {candidates == null ? null : candidates.length === 0 ? (
               <span className={styles.packEmpty}>{t("该渠道未返回任何模型。")}</span>
             ) : (
               <>

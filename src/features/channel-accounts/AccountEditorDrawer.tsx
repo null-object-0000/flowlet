@@ -93,6 +93,7 @@ type Props = {
 export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose, onSave, onTestConnection, onSyncBalance, onScrape, onAuthorizeChatGpt, onAuthorizeAntigravity, authorizationBusy = false, desktopCapabilities = true }: Props) {
   const { language, t } = useAppPreferences();
   const queryClient = useQueryClient();
+  const initialAccount = useRef(mode.kind === "edit" ? mode.account : null);
   const [draft, setDraft] = useState<ChannelAccount>(() => createDraft(mode, accounts, presets, language));
   const [resource, setResource] = useState<ResourceDraft>(() => resourceDraft(snapshot, draft.channel_id));
   const [advancedOpen, setAdvancedOpen] = useState(
@@ -105,6 +106,8 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
   const connectionRevision = useRef(0);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [modelSearch, setModelSearch] = useState("");
+  const [onlySupported, setOnlySupported] = useState(false);
   const [modelPage, setModelPage] = useState(1);
   const MODELS_PER_PAGE = 12;
   const [saving, setSaving] = useState(false);
@@ -345,6 +348,8 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
       // 多个独立额度资源（如 deepseek-v4-flash 与 deepseek-v4-flash-0731）。
       // 开放哪些模型一律由用户显式勾选（含 OpenRouter），不默认勾选。
       const syncedModelIds = models.map((item) => item.model);
+      setModelSearch("");
+      setOnlySupported(false);
       setCandidates(models);
       void queryClient.invalidateQueries({ queryKey: queryKeys.model.channelModels() });
       setModelPage(1);
@@ -424,6 +429,10 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
   }
 
   async function handleSave() {
+    if (initialAccount.current && (mode.kind !== "edit" || initialAccount.current.updated_at !== mode.account.updated_at)) {
+      Toast.warning(t("账号已变更，请关闭编辑器并重新打开"));
+      return;
+    }
     const normalizedName = currentDraft.name.trim();
     if (!normalizedName || (!isEdit && !currentDraft.api_key.trim())) {
       Toast.warning(t("请填写账号名称和 API Key"));
@@ -751,7 +760,10 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
             ) : (
               <>
                 {(() => {
-                  const sorted = [...(enrichedCandidates ?? [])].sort((a, b) => {
+                  const sorted = (enrichedCandidates ?? []).filter(candidate =>
+                    (!onlySupported || whitelistSet.has(canonicalModelKey(candidate.model))) &&
+                    [candidate.model, canonicalModelKey(candidate.model)].some(id => id.toLowerCase().includes(modelSearch.trim().toLowerCase()))
+                  ).sort((a, b) => {
                     const aSupported = whitelistSet.has(canonicalModelKey(a.model));
                     const bSupported = whitelistSet.has(canonicalModelKey(b.model));
                     const aFree = isOpenRouter
@@ -774,6 +786,12 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
                   const totalPages = Math.ceil(sorted.length / MODELS_PER_PAGE);
                   return (
                     <>
+                      {candidates.length > MODELS_PER_PAGE && <Space wrap>
+                        <Input size="small" showClear aria-label={t("搜索上游版本")} placeholder={t("搜索上游版本")} value={modelSearch} onChange={value => { setModelSearch(value); setModelPage(1); }} />
+                        <Checkbox checked={onlySupported} onChange={event => { setOnlySupported(Boolean(event.target.checked)); setModelPage(1); }}>{t("仅显示支持的模型")}</Checkbox>
+                        <small>{sorted.length} / {candidates.length}</small>
+                      </Space>}
+                      {!paged.length && <span className={styles.packEmpty}>{t("没有匹配结果")}</span>}
                       <div className={styles.modelList}>
                         {paged.map((candidate) => {
                           // 支持与否按规范键判定；勾选状态按上游原始 ID 判定，允许

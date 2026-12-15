@@ -158,6 +158,8 @@ function resolveRequestedEditor(
 }
 
 export function editAccountFromHash(): AccountActionRequest | null {
+  const channelId = new URLSearchParams(window.location.hash.split("?")[1]).get("create");
+  if (channelId) return { kind: "create", channelId };
   const accountId = new URLSearchParams(window.location.hash.split("?")[1]).get("account");
   return accountId ? { kind: "edit", accountId } : null;
 }

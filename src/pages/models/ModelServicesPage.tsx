@@ -1,3 +1,5 @@
+import { usableAccount } from "../../domains/model/availability";
+import { ModelActivity, HealthSheet } from "../../features/activity/Activity";
 import { usePageMemory, usePageScroll } from "../../shared/ui/usePageMemory";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useSearchParams, useNavigate } from "react-router-dom";
@@ -177,6 +179,7 @@ export function ModelServicesPage() {
   const actions = useModelActions();
   usePageScroll();
   const [searchParams, setParams] = useSearchParams();
+  const [health, setHealth] = useState(searchParams.has("health"));
   const accountId = searchParams.get("account");
   const navigationKey = useLocation().key;
   const [lastKey, setLastKey] = useState(navigationKey);
@@ -317,9 +320,11 @@ export function ModelServicesPage() {
     <main className={styles.page}>
       <PageHeader title={t("模型服务")} subtitle={t("管理对外模型、渠道能力与请求路由")}>
         {accountId && <Button size="small" onClick={() => setParams({})}>{accounts.data?.find(a => a.id === accountId)?.name ?? t("渠道账号")} · {t("清除筛选")} ×</Button>}
+        <Button size="small" onClick={() => setHealth(true)}>{t("账号健康")}</Button>
         <ModelsServiceRefreshActionView label={t(import.meta.env.MODE === "web" ? "刷新数据" : "同步渠道预设")} onClick={import.meta.env.MODE === "web" ? refresh : openSyncPresets} loading={syncPending} />
       </PageHeader>
 
+      {health && <HealthSheet accounts={accounts.data ?? []} close={() => setHealth(false)} />}
       {error ? <div className={styles.state}><strong>{t("模型服务加载失败")}</strong><span>{error.message}</span><Button onClick={refresh}>{t("重试")}</Button></div> : null}
       {!error ? <ModelsServiceView
         stats={[
@@ -567,7 +572,7 @@ function ModelDetail({ model, accounts, channels, catalogJson, modelsDevCatalogJ
   const channelById = new Map(channels.map((channel) => [channel.id, channel]));
   const routeViewModels: ModelsServiceRouteModel[] = model.routeGroups.map((routeGroup) => {
     const account = accountById.get(routeGroup.accountId);
-    const usable = Boolean(account?.enabled && account.api_key.trim() && account.credential_status !== "invalid_key");
+    const usable = usableAccount(account);
     return {
       key: routeGroup.key,
       title: <>{channelById.get(routeGroup.channelId)?.name ?? routeGroup.channelId} · {account?.name ?? routeGroup.accountId}</>,
@@ -612,6 +617,7 @@ function ModelDetail({ model, accounts, channels, catalogJson, modelsDevCatalogJ
     onTabChange={setActiveTab}
     tabs={[
       { key: "basic", label: t("基础信息"), content: <>
+          <ModelActivity id={model.publicModel} />
           <ModelsServiceSectionView title={t("当前路由顺序")}>
             <div className={styles.routeSummary}>
               {routeViewModels.filter(r => r.enabled && r.usable).slice(0, 3).map((route, index) =>

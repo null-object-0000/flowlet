@@ -1,3 +1,4 @@
+import { HostCatalog } from "../domains/modelCatalog/HostCatalog";
 import { editAccountFromHash } from "../features/channel-accounts/AccountActionOverlay";
 import { usePageScroll } from "../shared/ui/usePageMemory";
 import { PersonalAccessPanel } from "./PersonalAccessPanel";
@@ -23,7 +24,7 @@ import {
   Navigate,
   Route,
   Routes,
-  useNavigate,
+  useNavigate, useLocation,
 } from "react-router-dom";
 import {
   DesktopAppFrameView,
@@ -123,6 +124,7 @@ function identityLabel(identity?: WebIdentity | null) {
 }
 
 function WebSession() {
+  const locationKey = useLocation().key;
   const qc = useQueryClient();
   const [authConfig, setAuthConfig] = useState<WebAuthConfig | null>(null);
   const [session, setSession] = useState<WebSessionState | null>(null);
@@ -312,7 +314,7 @@ function WebSession() {
         />
       }
     >
-      <Routes>
+      <HostCatalog><Routes key={locationKey}>
         <Route index element={<WebAccounts />} />
         <Route path="overview" element={<Navigate to="/" replace />} />
         <Route path="accounts" element={<Navigate to="/" replace />} />
@@ -355,7 +357,7 @@ function WebSession() {
           }
         />
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      </Routes></HostCatalog>
     </DesktopAppFrameView></div>
     </>
   );

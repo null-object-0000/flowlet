@@ -1,3 +1,4 @@
+import { usableRoute } from "../../domains/model/availability";
 import type { ChannelAccount } from "../../domains/account/types";
 import type { ChannelPreset } from "../../domains/channel/types";
 import { canonicalModelId, officialChannelIdForModel } from "../../domains/channel/types";
@@ -44,8 +45,8 @@ export function buildOverviewExposedModels(
       for (const route of modelRoutes) {
         const account = accountById.get(route.account_id);
         const channel = channelById.get(route.channel_id);
-        if (!route.enabled || !account || !isAccountUsable(account) || !channel?.supported_protocols.includes(route.client_protocol)) continue;
-        availableAccounts.add(account.id);
+        if (!usableRoute(route, account, channel)) continue;
+        availableAccounts.add(route.account_id);
         availableModels.add(route.upstream_model);
       }
 
@@ -62,8 +63,4 @@ export function buildOverviewExposedModels(
       };
     })
     .sort((a, b) => a.publicModel.localeCompare(b.publicModel));
-}
-
-function isAccountUsable(account: ChannelAccount): boolean {
-  return account.enabled && Boolean(account.api_key.trim()) && account.credential_status !== "invalid_key";
 }

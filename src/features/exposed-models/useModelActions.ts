@@ -32,7 +32,7 @@ export function useModelActions() {
       const routeIdSet = new Set(routeIds);
       const now = new Date().toISOString();
       const next = routes.map((route) => routeIdSet.has(route.id) ? { ...route, enabled, updated_at: now } : route);
-      await modelCommands.saveRouteCandidates(next);
+      await modelCommands.saveRouteCandidates(next, routes);
       return next;
     },
     onMutate: async ({ routes, routeIds, enabled }) => {
@@ -59,8 +59,8 @@ export function useModelActions() {
   });
 
   const reorderRoutes = useMutation({
-    mutationFn: async ({ nextRoutes }: ReorderInput) => {
-      await modelCommands.saveRouteCandidates(nextRoutes);
+    mutationFn: async ({ nextRoutes, routes }: ReorderInput) => {
+      await modelCommands.saveRouteCandidates(nextRoutes, routes);
       return nextRoutes;
     },
     onMutate: async ({ routes, nextRoutes }) => {
@@ -83,8 +83,8 @@ export function useModelActions() {
   });
 
   const updateRoutes = useMutation({
-    mutationFn: async ({ nextRoutes }: UpdateRoutesInput) => {
-      await modelCommands.saveRouteCandidates(nextRoutes);
+    mutationFn: async ({ nextRoutes, routes }: UpdateRoutesInput) => {
+      await modelCommands.saveRouteCandidates(nextRoutes, routes);
       return nextRoutes;
     },
     onMutate: async ({ routes, nextRoutes }) => {

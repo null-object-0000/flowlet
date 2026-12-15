@@ -1,11 +1,15 @@
+import { copyConnection } from "./copyConnection";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Modal } from "@douyinfe/semi-ui-19";
-import { IconSearch, IconServer } from "@douyinfe/semi-icons";
+import { Modal, Toast } from "@douyinfe/semi-ui-19";
+import { IconSearch, IconServer, IconCopy, IconKey, IconComment, IconPlus, IconList } from "@douyinfe/semi-icons";
 import { useNavigate } from "react-router-dom";
 import { canonicalModelId } from "../../domains/modelCatalog/identity";
 import { useRouteCandidates } from "../../features/exposed-models/useModels";
 import { APP_OVERLAY_Z_INDEX } from "../../shared/ui/overlayLayers";
 import { useAppPreferences } from "../preferences/AppPreferences";
+import { AGENT_SESSION_OPTIONS } from "../../domains/pluginRegistry";
+import { useAccounts } from "../../features/channel-accounts/useAccounts";
+import { useChannelPresets } from "../../features/channel-accounts/useChannelPresets";
 import styles from "./QuickJump.module.css";
 
 type Destination = { to: string; label: string; icon: ReactNode };
@@ -41,6 +45,8 @@ function JumpDialog({ routes, onClose }: Props & { onClose: () => void }) {
   const { t } = useAppPreferences();
   const navigate = useNavigate();
   const candidates = useRouteCandidates();
+  const accounts = useAccounts();
+  const channels = useChannelPresets();
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const listId = useId();
@@ -48,6 +54,27 @@ function JumpDialog({ routes, onClose }: Props & { onClose: () => void }) {
   const needle = query.trim().toLowerCase();
   const matches = (text: string) => text.toLowerCase().includes(needle);
   const results = routes.filter(route => matches(t(route.label)) || matches(route.to));
+  const can = (path: string) => routes.some(route => route.to === path);
+  const add = (to: string, label: string, keywords = "") => {
+    if (!matches(label) && !(keywords && matches(keywords))) return;
+    const icon = to.startsWith("copy-") ? <IconCopy /> : to.startsWith("/sessions") ? <IconComment />
+      : to.startsWith("/?account") ? <IconKey /> : to.startsWith("/?create") ? <IconPlus /> : <IconList />;
+    results.push({ to, label, icon });
+  };
+  if (can("/")) {
+    add("copy-url", t("复制 OpenAI Base URL"));
+    add("copy-token", t("复制客户端 Token"));
+    if (can("/logs")) add("/logs?status=error", t("查看失败请求"), "error");
+    if (can("/models")) add("/models?health=1", t("账号健康"), "health");
+    for (const account of accounts.data ?? []) add("/?account=" + encodeURIComponent(account.id), t("编辑账号") + " · " + account.name, account.channel_id);
+  }
+  if (can("/sessions")) {
+    for (const agent of AGENT_SESSION_OPTIONS) add("/sessions?agent=" + encodeURIComponent(agent.id), agent.name + " · " + t("最近会话"), agent.clientId);
+
+  }
+  if (can("/")) for (const channel of channels.data ?? []) {
+    add("/?create=" + encodeURIComponent(channel.id), t("添加渠道账号") + " · " + channel.name, channel.id);
+  }
   const models = new Map<string, string>();
   if (routes.some(route => route.to === "/models")) {
     for (const route of candidates.data ?? []) {
@@ -60,10 +87,13 @@ function JumpDialog({ routes, onClose }: Props & { onClose: () => void }) {
   for (const id of [...models.keys()].sort()) {
     results.push({ to: "/models?model=" + encodeURIComponent(id), label: id, icon: <IconServer /> });
   }
+  if (needle && can("/sessions")) add("/sessions?search=" + encodeURIComponent(query.trim()), t("搜索会话") + " · " + query.trim());
   const index = Math.min(cursor, results.length - 1);
   const choose = (item: Destination) => {
     onClose();
-    navigate(item.to);
+    if (item.to.startsWith("copy-")) {
+      void copyConnection(item.to).then(() => Toast.success(t("已复制")), () => Toast.error(t("复制失败")));
+    } else navigate(item.to);
   };
   useEffect(() => { input.current?.focus(); }, []);
   useEffect(() => {
@@ -76,7 +106,7 @@ function JumpDialog({ routes, onClose }: Props & { onClose: () => void }) {
       <IconSearch />
       <input ref={input} role="combobox" aria-expanded aria-controls={listId}
         aria-activedescendant={index >= 0 ? listId + index : undefined}
-        aria-label={t("搜索页面、模型或上游版本")} placeholder={t("搜索页面、模型或上游版本")}
+        aria-label={t("搜索页面、操作、账号、模型或 Agent")} placeholder={t("搜索页面、操作、账号、模型或 Agent")}
         value={query} onChange={event => { setQuery(event.target.value); setCursor(0); }}
         onKeyDown={event => {
           if (event.nativeEvent.isComposing || index < 0) return;
@@ -95,6 +125,6 @@ function JumpDialog({ routes, onClose }: Props & { onClose: () => void }) {
       </div>)}
     </div>
     {candidates.isError ? <p role="alert">{t("模型列表加载失败")}</p>
-      : !results.length && <p role="status">{t(candidates.isLoading ? "正在读取可用模型…" : "没有匹配的页面或模型")}</p>}
+      : !results.length && <p role="status">{t(candidates.isLoading ? "正在读取可用模型…" : "没有匹配结果")}</p>}
   </Modal>;
 }

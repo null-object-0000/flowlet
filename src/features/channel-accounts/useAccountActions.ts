@@ -25,7 +25,7 @@ export function useAccountActions(presets: ChannelPreset[]) {
     mutationFn: async (accounts: ChannelAccount[]) => {
       const previous = qc.getQueryData<ChannelAccount[]>(queryKeys.account.list()) ?? [];
       const refreshAccountIds = changedAccountIds(previous, accounts);
-      const saved = await accountCommands.saveAll(accounts);
+      const saved = await accountCommands.saveAll(accounts, previous);
       return { saved, refreshAccountIds };
     },
     onSuccess: ({ saved, refreshAccountIds }) => {

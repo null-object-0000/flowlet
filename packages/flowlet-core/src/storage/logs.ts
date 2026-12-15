@@ -1,3 +1,4 @@
+import { protectCapture } from "./privacy.ts";
 import { redactedHeaderKeys } from "../proxy/http.ts";
 // 请求日志 / 用量记录的读写 SQL 层。
 //
@@ -206,9 +207,9 @@ export function listRequestLogsPage(db: DatabaseSync, filter: JsonRow): JsonRow 
       `(rl.path LIKE ? OR rl.request_id = ? OR rl.error_message LIKE ?
         OR COALESCE(rl.public_model, rl.virtual_model, '') LIKE ?
         OR COALESCE(ca.name, rl.account_name, rl.account_id, '') LIKE ?
-        OR COALESCE(rl.agent_session_id, '') LIKE ?)`,
+        OR COALESCE(rl.agent_session_id, '') LIKE ? OR rl.parent_agent_session_id = ?)`,
     );
-    params.push(like, search, like, like, like, like);
+    params.push(like, search, like, like, like, like, search);
   }
 
   const whereSql = `WHERE ${clauses.join(" AND ")}`;
@@ -283,7 +284,7 @@ export function listRequestLogsPage(db: DatabaseSync, filter: JsonRow): JsonRow 
   `;
   const rows = db.prepare(listSql).all(...params, pageSize, offset) as Array<Record<string, unknown>>;
   const logRows = rows.map((row) => requestLogRow(row, LIST_COLUMNS, { includeBodies: false }));
-  return { rows: logRows, total: requestCount, page, pageSize, summary };
+  return { rows: logRows.map(protectCapture), total: requestCount, page, pageSize, summary };
 }
 
 /**
@@ -364,7 +365,7 @@ export function listRequestLogsByRequestId(
       } catch { logRow[field] = null; }
     }
   }
-  return logRows;
+  return logRows.map(protectCapture);
 }
 
 /** Node Host list_request_log_clients（筛选项：未知客户端用空 id + "未知"）。 */
@@ -454,6 +455,7 @@ export function listRequestLogChannelAccounts(db: DatabaseSync): JsonRow {
  * 而是压缩进 `.flcap` 帧并写 request_capture_refs 指针；写帧失败时 refs 置 failed。
  */
 export function insertRequestLog(db: DatabaseSync, store: RequestCaptureStore, log: JsonRow): string {
+  log = protectCapture(log);
   const requestLogId = randomUUID().replace(/-/g, "");
   db.prepare(
     `INSERT INTO request_logs (
@@ -538,6 +540,7 @@ export function updateRequestLogTiming(
   requestId: string,
   patch: JsonRow,
 ): void {
+  patch = protectCapture(patch);
   const has = (key: string): boolean =>
     Object.prototype.hasOwnProperty.call(patch, key) && patch[key] !== undefined;
   const ttfbMs = has("ttfb_ms") ? Number(patch.ttfb_ms) : null;

@@ -47,7 +47,7 @@ export function buildModelPriceCurrencyLookup(data: Array<[string, string]>) {
     if (channelId && !byChannel.has(channelId)) byChannel.set(channelId, currency);
   }
   return {
-    modelCurrencyOf: (row: UsageSummaryRow) => {
+    modelCurrencyOf: (row: Pick<UsageSummaryRow, "upstream_model" | "estimated_cost_currency">) => {
       if (row.estimated_cost_currency) return row.estimated_cost_currency;
       if (!row.upstream_model) return DEFAULT_CURRENCY;
       const canonical = canonicalModelId(row.upstream_model);

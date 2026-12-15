@@ -328,7 +328,10 @@ export function linkedFilter(search: string): RequestLogFilter {
   const endAt = params.get("endAt") ?? "";
   const exact = Date.parse(startAt) < Date.parse(endAt);
   return {
-    ...DEFAULT_REQUEST_LOG_FILTER, search: params.get("search") ?? "",
+    ...DEFAULT_REQUEST_LOG_FILTER,
+    status: params.get("status") === "error" ? "error" : "all",
+    accountId: params.get("account") ?? "", clientId: params.get("client") ?? "",
+    search: params.get("search") ?? "",
     model, modelKind: model ? "canonical" : "",
     timeRange: exact || model ? "all" : DEFAULT_REQUEST_LOG_FILTER.timeRange,
     startAt: exact ? startAt : "", endAt: exact ? endAt : "",

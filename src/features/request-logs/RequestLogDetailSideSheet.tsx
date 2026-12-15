@@ -61,8 +61,14 @@ export function RequestLogDetailSideSheet({ requestId, onClose, onNavigate, navi
   const selectedRowIsLocalSkip = selectedRow ? isLocalSkip(selectedRow) : false;
   const sessionId = finalRow?.agent_session_id ?? null;
   const [find, setFind] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(timer);
+  }, [copied]);
   const copyReport = async () => {
-    try { await copyText(diagnosticReport(rows)); Toast.success(t("已复制脱敏诊断")); }
+    try { await copyText(diagnosticReport(rows)); setCopied(true); }
     catch { Toast.error(t("复制失败")); }
   };
   useEffect(() => {
@@ -133,9 +139,17 @@ export function RequestLogDetailSideSheet({ requestId, onClose, onNavigate, navi
                 <span>{[selectedRow.channel_name, selectedRow.account_name, selectedRow.upstream_model].filter(Boolean).join(" · ")}</span>
                 <div>
                   {selectedRow.account_id && onNavigate && <Button size="small" onClick={() => onNavigate(`/?account=${encodeURIComponent(selectedRow.account_id!)}`)}>{t("查看账号")}</Button>}
-                  {selectedRow.agent_type && onNavigate && <Button size="small" onClick={() => onNavigate(`/sessions?agent=${encodeURIComponent(selectedRow.agent_type!)}`)}>{t("最近会话")}</Button>}
+                  {selectedRow.agent_type && onNavigate && <Button size="small" onClick={() => onNavigate(`/sessions?agent=${encodeURIComponent(selectedRow.agent_type!)}&search=${encodeURIComponent(selectedRow.agent_session_id ?? "")}`)}>{t(selectedRow.agent_session_id ? "查看会话" : "最近会话")}</Button>}
                   {selectedRow.virtual_model && onNavigate && <Button size="small" onClick={() => onNavigate(`/models?model=${encodeURIComponent(selectedRow.virtual_model!)}`)}>{t("查看模型")}</Button>}
-                  <Button size="small" theme="borderless" title="Ctrl / ⌘ + Shift + C" onClick={() => void copyReport()}>{t("复制脱敏诊断")}</Button>
+                  <Button size="small" theme="borderless" title="Ctrl / ⌘ + Shift + C" onClick={() => void copyReport()}>{t(copied ? "已复制" : "复制脱敏诊断")}</Button>
+                  <Button size="small" theme="borderless" onClick={() => {
+                    const url = URL.createObjectURL(new Blob([diagnosticReport(rows)], { type: "application/json" }));
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = "flowlet-diagnostics-" + Date.now() + ".json";
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  }}>{t("导出诊断")}</Button>
                 </div>
               </div>
               <DetailSection title={t("接口信息")}>

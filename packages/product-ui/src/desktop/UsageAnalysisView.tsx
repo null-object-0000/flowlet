@@ -179,7 +179,12 @@ export function UsageAnalysisView({
               </div>
             </div>
 
-            <div className={styles.matrixScroll}>
+            {rows.length === 1 && columns.length <= 4 ? <div className={styles.breakdown}>
+              {columns.map((column, i) => {
+                const cell = rows[0].cells[i];
+                return <div key={column.key}><span>{column.label}</span><strong>{cell?.empty ? "—" : cell?.value}</strong></div>;
+              })}
+            </div> : <><div className={styles.matrixScroll}>
               <div
                 className={styles.matrixGrid}
                 style={{ gridTemplateColumns: `minmax(96px, 1.15fr) repeat(${visibleColumns.length}, minmax(0, 1fr))` }}
@@ -211,7 +216,7 @@ export function UsageAnalysisView({
                 <span>{labels.heatHigh}</span>
               </span>
               {hasHiddenColumns ? matrixFooterAction : null}
-            </div>
+            </div></>}
 
             {detail ? (
               <article className={styles.detail}>

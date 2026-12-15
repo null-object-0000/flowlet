@@ -1,3 +1,5 @@
+import { DeviceTrace } from "../../features/activity/DeviceTrace";
+import { TaskSheet } from "../../features/activity/Activity";
 import { usePageMemory, usePageScroll } from "../../shared/ui/usePageMemory";
 import { useEffect, useMemo, useState } from "react";
 import { Button, Pagination, Toast, Typography } from "@douyinfe/semi-ui-19";
@@ -51,18 +53,25 @@ export function AgentSessionsPage({ hostMode = "desktop" }: { hostMode?: AgentSe
     () => devices.find((device) => device.isCurrent)?.deviceId ?? null,
     [devices],
   );
+  const [trace, setTrace] = useState(false);
+  const [tasks, setTasks] = useState(false);
   const [deviceId, setDeviceId] = usePageMemory<string | null>("sessionDevice", null);
   usePageScroll();
   const [filter, setFilter] = usePageMemory<AgentSessionFilter>("sessions", () => {
-    const agent = new URLSearchParams(window.location.hash.split("?")[1]).get("agent");
+    const params = new URLSearchParams(window.location.hash.split("?")[1]);
+    const agent = params.get("agent");
+    const search = params.get("search") ?? "";
     return AGENT_SESSION_OPTIONS.some(item => item.id === agent)
-      ? { ...DEFAULT_AGENT_SESSION_FILTER, agentType: agent as AgentSessionType }
-      : DEFAULT_AGENT_SESSION_FILTER;
+      ? { ...DEFAULT_AGENT_SESSION_FILTER, search, agentType: agent as AgentSessionType }
+      : { ...DEFAULT_AGENT_SESSION_FILTER, search };
   });
   const [searchDraft, setSearchDraft] = useState(filter.search);
   const refresh = useRefreshControl({ intervalMs: 15_000 });
   const [selectedSession, setSelectedSession] = useState<AgentSessionRow | null>(null);
-  const [resume, setResume] = usePageMemory<string | null>("sessionRow", null);
+  const [resume, setResume] = usePageMemory<string | null>("sessionRow", () => {
+    const id = new URLSearchParams(window.location.hash.split("?")[1]).get("search");
+    return id && filter.agentType ? filter.agentType + ":" + id : null;
+  });
   const { bodyRef, pageSize } = useResponsiveTablePageSize({ rowHeight: 54, initialPageSize: DEFAULT_AGENT_SESSION_FILTER.pageSize });
   const refreshSharedDevice = useRefreshSharedDevice(deviceId);
   const selectedDevice = devices.find((device) => device.deviceId === deviceId) ?? null;
@@ -198,6 +207,16 @@ export function AgentSessionsPage({ hostMode = "desktop" }: { hostMode?: AgentSe
         )}
         subtitle={t("统一查看 Agent 会话与 Flowlet 请求观测")}
       >
+        {!webHost && devices.some(device => !device.isCurrent) && <Button size="small" onClick={() => setTrace(true)}>{t("跨设备会话")}</Button>}
+        {!webHost && trace && <DeviceTrace close={() => setTrace(false)} open={row => {
+          setTrace(false);
+          changeDevice(row.deviceId);
+          setFilter({ ...DEFAULT_AGENT_SESSION_FILTER, search: row.sessionId, agentType: row.agentType as AgentSessionType });
+          setSearchDraft(row.sessionId);
+          setSelectedSession(sharedToAgentSessionRow(row, row.deviceId, row.deviceDisplayName));
+        }} />}
+        {isCurrentDevice && <Button size="small" onClick={() => setTasks(true)}>{t("任务消耗")}</Button>}
+        {tasks && <TaskSheet close={() => setTasks(false)} />}
         {(webHost || isDesktopHost) && <Button theme="borderless" onClick={() => navigate("/a2a")}>Agent 网关</Button>}
         <RefreshControl
           autoRefresh={refresh.autoRefresh}

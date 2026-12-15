@@ -224,6 +224,7 @@ function* clearBodies(
     const liveRows = liveStatement.all(storageKey) as Array<Record<string, unknown>>;
     if (liveRows.length === 0) continue;
     const job: CaptureRewriteJob = {
+      privacy: reason === "privacy",
       storageKey,
       frames: liveRows.map((row) => ({
         id: String(row.request_log_id),

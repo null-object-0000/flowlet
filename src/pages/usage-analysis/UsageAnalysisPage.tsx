@@ -1,4 +1,5 @@
-import { Fragment, useMemo, useState } from "react";
+import { usePageMemory, usePageScroll } from "../../shared/ui/usePageMemory";
+import { Fragment, useMemo } from "react";
 import { Button, SideSheet, Tooltip } from "@douyinfe/semi-ui-19";
 import { IconExternalOpen } from "@douyinfe/semi-icons";
 import { useAppPreferences } from "../../app/preferences/AppPreferences";
@@ -46,14 +47,15 @@ const DIMENSION_OPTIONS: Array<{ value: ConsumptionDimension; label: string }> =
 ];
 
 export function UsageAnalysisPage() {
+  usePageScroll();
   const { language, t } = useAppPreferences();
   const refresh = useRefreshControl({ intervalMs: 30_000 });
-  const [timeRange, setTimeRange] = useState<TimeRangeValue>(() => weekRange());
-  const [dimension, setDimension] = useState<ConsumptionDimension>("model");
-  const [matrixMetric, setMatrixMetric] = useState<ConsumptionMetric>("tokens");
-  const [matrixExpanded, setMatrixExpanded] = useState(false);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [timeRange, setTimeRange] = usePageMemory<TimeRangeValue>("timeRange", () => weekRange());
+  const [dimension, setDimension] = usePageMemory<ConsumptionDimension>("dimension", "model");
+  const [matrixMetric, setMatrixMetric] = usePageMemory<ConsumptionMetric>("matrixMetric", "tokens");
+  const [matrixExpanded, setMatrixExpanded] = usePageMemory("matrixExpanded", false);
+  const [selectedKey, setSelectedKey] = usePageMemory<string | null>("selectedKey", null);
+  const [deviceId, setDeviceId] = usePageMemory<string | null>("deviceId", null);
   const summaryFilter = useMemo(() => ({ ...timeRange, groupBy: "day" as const }), [timeRange]);
   const { query } = useUsageSummary(summaryFilter, refresh.autoRefresh);
   const { modelCurrencyOf } = useModelPriceCurrencyLookup();

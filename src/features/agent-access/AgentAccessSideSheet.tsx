@@ -1,3 +1,4 @@
+import { LiveVerification } from "./LiveVerification";
 import { canonicalModelKey } from "../../domains/modelCatalog/identity";
 import { proxyCommands } from "../../domains/proxy/commands";
 import { useEffect, useMemo, useState } from "react";
@@ -248,6 +249,8 @@ export function AgentAccessSideSheet({
                 />
                 <div className={styles.verify}>
                   <Button size="small" loading={checking} onClick={() => void verify()}>{t("验证代理接入")}</Button>
+                  {visible && !globalConfigBusy && globalConfig.state === "flowlet" && globalConfig.primary_model && meta.sessionTypes.length > 0 &&
+                    <LiveVerification key={agent + globalConfig.primary_model} clients={meta.sessionTypes.map(s => s.clientId)} model={globalConfig.primary_model} />}
                   {meta.sessionTypes.map(session => <a key={session.id} href={`#/sessions?agent=${encodeURIComponent(session.id)}`}>{t("最近会话")} {meta.sessionTypes.length > 1 ? session.name : ""}</a>)}
                   <span role="status">{globalConfigBusy ? t("正在更新配置…") : verification}</span>
                 </div>

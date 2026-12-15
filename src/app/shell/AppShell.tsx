@@ -1,5 +1,5 @@
 import { DesktopAppFrameView } from "@flowlet/product-ui";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { WindowControls } from "./WindowControls";
 import { AgentDataAutoSync } from "../../features/background-tasks/AgentDataAutoSync";
@@ -13,7 +13,7 @@ export function AppShell() {
       <AgentDataAutoSync />
       <CodexAccountAutoSync />
       <ChannelResourceAutoSync />
-      <DesktopAppFrameView sidebar={<Sidebar />}><Outlet /></DesktopAppFrameView>
+      <DesktopAppFrameView sidebar={<Sidebar />}><Outlet key={useLocation().key} /></DesktopAppFrameView>
     </>
   );
 }

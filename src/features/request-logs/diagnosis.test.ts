@@ -20,3 +20,9 @@ describe("request diagnosis", () => {
     expect(JSON.parse(report)[0]).toMatchObject({ status: 429, duration_ms: 23, protocol: "other" });
   });
 });
+
+it("distinguishes evidence from a generic upstream failure without copying the message", () => {
+  const row = { status: 500, error_message: "ENOTFOUND private.internal" } as RequestLogRow;
+  expect(diagnosis(row)).toContain("DNS");
+  expect(diagnosticReport([row])).not.toContain("private.internal");
+});

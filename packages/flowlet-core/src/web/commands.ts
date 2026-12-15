@@ -1,3 +1,5 @@
+import { modelCatalog } from "../catalog/index.ts";
+import { isDeepStrictEqual } from "node:util";
 // Web Host 命令 dispatch。Owner: node-web.
 //
 // 实现入口：packages/flowlet-core/src/web/commands.ts。命令名、参数名（camelCase）、
@@ -96,6 +98,8 @@ interface StorageFacade {
   saveChannelModels(models: JsonRow[]): void;
   latestBalanceSnapshots(): JsonRow[];
   saveBalanceSnapshot(snapshot: JsonRow): void;
+  privacyBatch(cursor: number, confirm: string | null): JsonRow;
+  activity(scope: string): JsonRow[];
   listRequestLogsPage(filter: JsonRow): JsonRow;
   listRequestLogsByRequestId(requestId: string): JsonRow[];
   listRequestLogClients(): JsonRow[];
@@ -384,6 +388,16 @@ function snapshot(ctx: WebContext): JsonRow {
   return ctx.runtimeConfig.snapshot();
 }
 
+// Older clients omit expected. Compare the JSON representation that the
+// editor actually received, immediately before the synchronous write.
+function checkRevision(ctx: WebContext, args: JsonRow, field: string) {
+  if (args.expected === undefined) return;
+  const current = JSON.parse(JSON.stringify(snapshotArray(ctx, field)));
+  if (!isDeepStrictEqual(args.expected, current)) {
+    throw new CommandError(409, "stale_configuration", "配置已在其他窗口修改，请刷新并确认最新内容后重试");
+  }
+}
+
 function snapshotArray(ctx: WebContext, field: string): JsonRow[] {
   const value = snapshot(ctx)[field];
   return Array.isArray(value) ? (value as JsonRow[]) : [];
@@ -636,6 +650,7 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
       return s.listChannelModels();
 
     case "save_channel_accounts": {
+      checkRevision(ctx, args, "accounts");
       const accounts = structArray(args, "accounts", "ChannelAccount", CHANNEL_ACCOUNT_REQUIRED);
       const routes = reconcileSelectedRoutes(snapshotArray(ctx, "routes"), accounts, snapshotArray(ctx, "channels"));
       const saved = s.saveChannelAccounts(accounts, routes);
@@ -647,6 +662,7 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
       return normalized;
     }
     case "save_route_candidates": {
+      checkRevision(ctx, args, "routes");
       const routes = structArray(args, "routes", "RouteCandidate", ROUTE_CANDIDATE_REQUIRED);
       if (reconcileSelectedRoutes(routes, snapshotArray(ctx, "accounts"), snapshotArray(ctx, "channels"), false).length !== routes.length) {
         throw new CommandError(409, "route_selection_changed", "账号或开放模型已变更，请刷新后重试");
@@ -758,6 +774,16 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
     case "query_balance":
       return queryBalance(ctx, argString(args, "accountId"));
 
+    case "audit_captures": {
+      const cursor = args.cursor ?? Number.MAX_SAFE_INTEGER;
+      if (typeof cursor !== "number" || !Number.isSafeInteger(cursor) || cursor < 1) throw CommandError.badRequest("无效的扫描位置");
+      return s.privacyBatch(cursor, argOptionalString(args, "confirm"));
+    }
+    case "recent_activity": {
+      const scope = argString(args, "scope");
+      if (!["accounts", "models", "tasks"].includes(scope)) throw CommandError.badRequest("无效的统计范围");
+      return s.activity(scope);
+    }
     case "list_request_logs": {
       // Node Host LogsPageResult 是 camelCase 结构体：page/pageSize。storage 层曾用
       // page_size（历史 stub 契约），这里做一次字段归一，保证 Web 输出与 Node Host 逐字段一致。
@@ -846,6 +872,7 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
       return null;
     }
 
+    case "get_model_identities": return modelCatalog().raw();
     case "get_models_cn_catalog":
       return readModelsCnCatalog(ctx.catalogDir);
     case "get_models_dev_provider_catalog":

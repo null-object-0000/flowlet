@@ -12,7 +12,7 @@ import { agentSessionLabel, type AgentSessionType } from "../../domains/agent-se
 import styles from "./Activity.module.css";
 
 type Sample = { id: string; requests: number; successes: number; failures: number; latency: number | null; status: number | null; last: string };
-type Task = { agent: AgentSessionType; id: string; requests: number; errors: number; tokens: number | null; measured: number; costs: Array<{upstream_model:string|null; amount:number|null}>; priced: number; peak: number | null; retries: number; last: string };
+type Task = { agent: AgentSessionType | null; id: string | null; requests: number; errors: number; tokens: number | null; measured: number; costs: Array<{upstream_model:string|null; amount:number|null}>; priced: number; peak: number | null; retries: number; last: string };
 
 function useActivity<S extends "models" | "accounts" | "tasks">(scope: S) {
   return useQuery({
@@ -93,20 +93,27 @@ export function TaskSheet({ close }: { close: () => void }) {
     }
     return row.priced ? formatMultiCurrencyCost(totals, 4) : "—";
   }
-  const max = q.data?.[0]?.tokens || 1;
+  const max = Math.max(1, ...(q.data ?? []).filter(row => row.agent).map(row => row.tokens ?? 0));
+  const openRequests = (row: Task) => {
+    const end = Date.now();
+    const params = new URLSearchParams({ startAt: new Date(end - 86400000).toISOString(), endAt: new Date(end).toISOString() });
+    if (row.id) params.set("search", row.id);
+    else params.set("session", "unassigned");
+    navigate("/logs?" + params);
+  };
   return <SideSheet visible title={t("任务消耗")} width="min(560px, 96vw)" onCancel={close} zIndex={APP_OVERLAY_Z_INDEX.sideSheet}>
     <p className={styles.note}>{t("本机近 24 小时 · 按直属父会话归组，显示 Token 消耗最高的 100 项。仅统计代理观测到的请求。")}</p>
     {!q.data?.length && <State query={q} />}
     {q.data?.map(row => <article key={JSON.stringify([row.agent,row.id])} className={styles.row}>
-      <div className={styles.line}><strong>{agentSessionLabel(row.agent)} · {row.last} UTC</strong>
-        {row.measured >= 5 && row.peak && row.tokens && row.peak * row.measured >= row.tokens * 3 ? <mark>{t("单次峰值 ≥ 均值 3 倍")}</mark> : null}
+      <div className={styles.line}><strong>{row.agent ? agentSessionLabel(row.agent) : t("未归属任务")} · {row.last} UTC</strong>
+        {row.agent && row.measured >= 5 && row.peak && row.tokens && row.peak * row.measured >= row.tokens * 3 ? <mark>{t("单次峰值 ≥ 均值 3 倍")}</mark> : null}
         {row.errors > 0 && <mark>{row.errors} {t("次失败")}</mark>}
       </div>
-      <small>{row.id}</small>
-      <div className={styles.track}><div style={{width: 100 * (row.tokens ?? 0) / max + "%"}} /></div>
+      <small>{row.id ?? t("缺少 Agent 类型或会话 ID，以下为未归属请求合计。")}</small>
+      {row.agent && <div className={styles.track}><div style={{width: 100 * (row.tokens ?? 0) / max + "%"}} /></div>}
       <div className={styles.line}><strong>{row.tokens?.toLocaleString() ?? "—"} Token</strong>
         {t("预估费用")} {cost(row)}
-        <Button size="small" onClick={() => navigate("/logs?search=" + encodeURIComponent(row.id))}>{t("查看请求")}</Button></div>
+        <Button size="small" onClick={() => openRequests(row)}>{t("查看请求")}</Button></div>
       <small>{row.requests} {t("次请求")} · {row.retries} {t("次发生回退")} · {t("单次峰值")} {row.peak?.toLocaleString() ?? "—"} · {t("已计价")} {row.priced}/{row.requests}</small>
     </article>)}
   </SideSheet>;

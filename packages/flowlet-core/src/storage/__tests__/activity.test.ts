@@ -19,6 +19,10 @@ test("failed attempt and successful fallback count once per task and model", () 
     assert.equal(s.activity("tasks")[0].id,"parent");
     assert.equal(s.activity("tasks")[0].retries,1);
     assert.equal(s.listRequestLogsPage({search:"parent"}).total,1);
+    s.insertRequestLog({ request_id:"unknown",status:200 });
+    assert.equal(s.activity("tasks")[0].id,null);
+    assert.equal(s.activity("tasks")[0].requests,1);
+    assert.equal(s.listRequestLogsPage({session_status:"unassigned"}).total,1);
   } finally { s.close(); }
 });
 

@@ -109,6 +109,7 @@ export function RequestLogsPage() {
     <main className={styles.page}>
       <PageHeader title={t("请求日志")} subtitle={t("查看代理服务的实时请求、模型路由和 Token 消耗")}>
         <TimeScopeControl>
+          {filter.sessionStatus === "unassigned" && <Button size="small" onClick={() => apply({ sessionStatus: "all" })}>{t("未归属任务")} ×</Button>}
           {filter.startAt ? <Button size="small" onClick={() => apply({ startAt: "", endAt: "", timeRange: "all" })}>
             {new Date(filter.startAt).toLocaleString(language)} – {new Date(filter.endAt).toLocaleString(language)} ×
           </Button> : <TimePresetSelect
@@ -329,6 +330,7 @@ export function linkedFilter(search: string): RequestLogFilter {
   const exact = Date.parse(startAt) < Date.parse(endAt);
   return {
     ...DEFAULT_REQUEST_LOG_FILTER,
+    ...(params.get("session") === "unassigned" && { sessionStatus: "unassigned" as const }),
     status: params.get("status") === "error" ? "error" : "all",
     accountId: params.get("account") ?? "", clientId: params.get("client") ?? "",
     search: params.get("search") ?? "",

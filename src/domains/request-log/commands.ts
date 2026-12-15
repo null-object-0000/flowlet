@@ -18,6 +18,7 @@ export const requestLogCommands = {
         start_at: filter.startAt,
         end_at: filter.endAt,
         token_status: filter.tokenStatus,
+        ...(filter.sessionStatus === "unassigned" ? { session_status: "unassigned" } : {}),
       },
     }).catch(toRequestLogError("request_log_list_failed")),
 

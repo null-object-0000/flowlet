@@ -68,6 +68,8 @@ const english: Record<string, string> = {
   "域名解析失败，请检查渠道地址和 DNS。": "Name resolution failed. Check endpoint and DNS.",
   "连接被拒绝，请检查上游地址、端口和代理出口。": "Connection refused. Check the endpoint, port and outbound proxy.",
   "证书校验失败，请检查渠道域名和证书有效期。": "Certificate validation failed. Check the domain and expiry date.",
+  "未归属任务": "Unassigned requests",
+  "缺少 Agent 类型或会话 ID，以下为未归属请求合计。": "Totals for requests without an agent type or session ID.",
   "快速跳转": "Quick jump",
   "搜索页面、模型或上游版本": "Search pages, models or upstream versions",
   "没有匹配的页面或模型": "No matching pages or models",

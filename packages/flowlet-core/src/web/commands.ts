@@ -327,7 +327,7 @@ function structArray(args: JsonRow, name: string, structName: string, required: 
 }
 
 const LOGS_FILTER_REQUIRED = ["page", "page_size", "status", "client_id", "channel_id", "search"];
-const LOGS_FILTER_OPTIONAL = ["time_range", "model", "model_kind", "start_at", "end_at", "token_status", "account_id"];
+const LOGS_FILTER_OPTIONAL = ["time_range", "model", "model_kind", "start_at", "end_at", "token_status", "account_id", "session_status"];
 
 function parseLogsFilter(args: JsonRow): JsonRow {
   const filter = argObject(args, "filter", "LogsFilter");

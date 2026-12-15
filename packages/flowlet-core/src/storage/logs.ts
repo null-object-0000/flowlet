@@ -198,6 +198,9 @@ export function listRequestLogsPage(db: DatabaseSync, filter: JsonRow): JsonRow 
     clauses.push("rl.created_at < datetime(?)");
     params.push(endAt);
   }
+  if (filter.session_status === "unassigned") {
+    clauses.push("(coalesce(rl.agent_type, '') = '' OR coalesce(rl.agent_session_id, '') = '')");
+  }
   if (tokenStatus === "unknown") {
     clauses.push("ur.total_tokens IS NULL");
   }

@@ -21,6 +21,7 @@ export type RequestLogFilter = {
   endAt: string;
   /** 仅展示尚未得到 total_tokens 的请求。 */
   tokenStatus: "all" | "unknown";
+  sessionStatus?: "unassigned" | "all";
 };
 
 export type RequestLogRow = {

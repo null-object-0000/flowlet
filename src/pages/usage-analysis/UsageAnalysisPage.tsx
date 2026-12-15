@@ -162,7 +162,8 @@ export function UsageAnalysisPage() {
         ) : null}
 
         {!loading && !query.isError && entries.length === 0 ? (
-          <div className={styles.state}><span>{t("当前周期暂无数据")}</span></div>
+          <div className={styles.state}><strong>{t("当前周期暂无数据")}</strong><span>{t("可扩大时间范围，或发起一次模型请求后刷新。")}</span>
+            <Button size="small" onClick={() => void query.refetch()}>{t("刷新")}</Button></div>
         ) : null}
 
         {!loading && !query.isError && entries.length > 0 ? (
@@ -203,7 +204,7 @@ export function UsageAnalysisPage() {
               rankToken: t("Token / 占比"),
               rankCost: t("预估费用"),
               matrixTitle: t("交叉归因矩阵"),
-              matrixSubtitle: matrixSubtitle,
+              matrixSubtitle: entries.length === 1 ? t("当前仅有一个对象，暂无横向对比") : matrixSubtitle,
               metricTokens: "Token",
               metricCost: t("预估费用"),
               selected: t("已选中"),

@@ -168,3 +168,9 @@
 }
 
 .apiCreditHelp { grid-column: 1 / -1; font-size: var(--flowlet-font-size-caption); line-height: var(--flowlet-line-height-caption); }
+
+.steps { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--flowlet-color-primary); font-size: var(--flowlet-font-size-body-compact); }
+.steps [data-active="false"], .steps span { color: var(--flowlet-color-text-tertiary); font-weight: 400; }
+.feedback { padding: 10px 12px; color: var(--flowlet-color-success); background: var(--semi-color-success-light-default); border-radius: var(--flowlet-radius-control); overflow-wrap: anywhere; }
+.feedback[data-error="true"] { color: var(--semi-color-danger); background: var(--semi-color-danger-light-default); }
+@media (max-width: 580px) { .modelHeading { flex-wrap: wrap; gap: 8px; } }

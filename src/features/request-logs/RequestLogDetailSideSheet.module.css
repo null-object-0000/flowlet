@@ -70,3 +70,9 @@
   .navigation { gap: 0; }
   .title span { max-width: 28vw; }
 }
+
+.diagnosis { display: grid; gap: 7px; padding: 12px; background: var(--flowlet-color-surface-muted); border-radius: var(--flowlet-radius-control); overflow-wrap: anywhere; }
+.diagnosis span { color: var(--flowlet-color-text-secondary); font-size: var(--flowlet-font-size-body-compact); }
+.diagnosis > div, .find { display: flex; flex-wrap: wrap; gap: 6px; }
+.find input { min-width: 0; flex: 1; padding: 6px 10px; color: inherit; background: var(--flowlet-color-surface-muted); border: 1px solid var(--flowlet-color-border); border-radius: var(--flowlet-radius-control); }
+.matches { max-height: 300px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

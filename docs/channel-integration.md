@@ -325,11 +325,8 @@ HTTP 命令在 `web/commands.ts` / `web/permissions.ts` 显式登记，桌面专
 AccountEditorDrawer
   -> useAccountActions.saveAll
   -> save_channel_accounts
-  -> refreshSavedAccounts
-     -> query_balance（能力允许时）
-     -> sync_models（能力允许时）
-     -> reconcileAccountRoutes
-     -> save_route_candidates（仅新增缺失路由时）
+     -> reconcileSelectedRoutes（账号与路由同一事务，提交后一次更新运行时快照）
+  -> refreshSavedAccounts（后台，仅对发生变化且支持余额查询的账号执行 query_balance）
 ```
 
 检查以下行为：

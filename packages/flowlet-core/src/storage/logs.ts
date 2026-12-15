@@ -1,3 +1,4 @@
+import { redactedHeaderKeys } from "../proxy/http.ts";
 // 请求日志 / 用量记录的读写 SQL 层。
 //
 // 对应 packages/flowlet-core/src/storage/usage.ts：
@@ -165,7 +166,10 @@ export function listRequestLogsPage(db: DatabaseSync, filter: JsonRow): JsonRow 
     params.push(accountId);
   }
   if (model !== "") {
-    if (modelKind === "public") {
+    if (modelKind === "canonical") {
+      clauses.push("rl.virtual_model = ?");
+      params.push(model);
+    } else if (modelKind === "public") {
       clauses.push("COALESCE(rl.public_model, rl.virtual_model) = ?");
       params.push(model);
     } else if (modelKind === "upstream") {
@@ -343,7 +347,23 @@ export function listRequestLogsByRequestId(
     )
     .all(requestId) as Array<Record<string, unknown>>;
   const logRows = rows.map((row) => requestLogRow(row, LIST_COLUMNS, { includeBodies: true }));
-  for (const logRow of logRows) hydrateRequestCapture(db, store, logRow);
+  // Old inline and compressed captures can predate mandatory auth redaction.
+  const privateKeys = new Set(redactedHeaderKeys(false));
+  for (const logRow of logRows) {
+    hydrateRequestCapture(db, store, logRow);
+    for (const field of ["req_headers_json", "res_headers_json"]) {
+      const raw = logRow[field];
+      if (typeof raw !== "string") continue;
+      try {
+        const headers = JSON.parse(raw);
+        if (!headers || typeof headers !== "object" || Array.isArray(headers)) throw new Error();
+        for (const key of Object.keys(headers)) {
+          if (privateKeys.has(key.toLowerCase())) headers[key] = "[redacted]";
+        }
+        logRow[field] = JSON.stringify(headers);
+      } catch { logRow[field] = null; }
+    }
+  }
   return logRows;
 }
 

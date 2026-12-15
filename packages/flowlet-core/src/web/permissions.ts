@@ -54,6 +54,7 @@ export const COMMAND_PERMISSIONS: Readonly<Record<string, CommandPermission>> = 
     start_proxy: "admin",
     stop_proxy: "admin",
     get_proxy_bind_config: "admin",
+    probe_proxy_models: "admin",
     web_connection_info: "admin",
     set_proxy_bind_config: "admin",
     list_custom_scrape_channels: "admin",

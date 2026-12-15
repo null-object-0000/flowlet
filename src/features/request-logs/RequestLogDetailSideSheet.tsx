@@ -1,3 +1,4 @@
+import { diagnosis, diagnosticReport } from "./diagnosis";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, CodeHighlight, JsonViewer, SideSheet, Tabs, Tag, Toast, Tooltip } from "@douyinfe/semi-ui-19";
 import { IconChevronUp, IconChevronDown, IconCopy, IconExternalOpen, IconRefresh } from "@douyinfe/semi-icons";
@@ -59,6 +60,32 @@ export function RequestLogDetailSideSheet({ requestId, onClose, onNavigate, navi
   const selectedRow = rows.find((row) => row.id === selectedAttemptId) ?? finalRow;
   const selectedRowIsLocalSkip = selectedRow ? isLocalSkip(selectedRow) : false;
   const sessionId = finalRow?.agent_session_id ?? null;
+  const [find, setFind] = useState<string | null>(null);
+  const copyReport = async () => {
+    try { await copyText(diagnosticReport(rows)); Toast.success(t("已复制脱敏诊断")); }
+    catch { Toast.error(t("复制失败")); }
+  };
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      if (event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setFind("");
+        if (tab !== "response") setTab("request");
+        requestAnimationFrame(() => document.getElementById("flowlet-log-find")?.focus());
+      } else if (event.shiftKey && event.key.toLowerCase() === "c" && rows.length) {
+        event.preventDefault();
+        void copyReport();
+      }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  });
+  const searchBar = find == null ? null : <div className={styles.find}>
+    <input autoFocus id="flowlet-log-find" aria-label={t("搜索当前内容")} placeholder={t("搜索当前内容")} value={find}
+      onChange={event => setFind(event.target.value)} />
+    <Button size="small" onClick={() => setFind(null)}>{t("关闭")}</Button>
+  </div>;
 
   return (
     <SideSheet
@@ -101,6 +128,16 @@ export function RequestLogDetailSideSheet({ requestId, onClose, onNavigate, navi
             <div className={styles.tabContent}>
               <AttemptSelector rows={rows} selectedRow={selectedRow} onSelect={setSelectedAttemptId} />
 
+              <div className={styles.diagnosis}>
+                <strong>{t(selectedRowIsLocalSkip ? "当前候选被跳过，未向上游发送请求。" : diagnosis(selectedRow))}</strong>
+                <span>{[selectedRow.channel_name, selectedRow.account_name, selectedRow.upstream_model].filter(Boolean).join(" · ")}</span>
+                <div>
+                  {selectedRow.account_id && onNavigate && <Button size="small" onClick={() => onNavigate(`/?account=${encodeURIComponent(selectedRow.account_id!)}`)}>{t("查看账号")}</Button>}
+                  {selectedRow.agent_type && onNavigate && <Button size="small" onClick={() => onNavigate(`/sessions?agent=${encodeURIComponent(selectedRow.agent_type!)}`)}>{t("最近会话")}</Button>}
+                  {selectedRow.virtual_model && onNavigate && <Button size="small" onClick={() => onNavigate(`/models?model=${encodeURIComponent(selectedRow.virtual_model!)}`)}>{t("查看模型")}</Button>}
+                  <Button size="small" theme="borderless" title="Ctrl / ⌘ + Shift + C" onClick={() => void copyReport()}>{t("复制脱敏诊断")}</Button>
+                </div>
+              </div>
               <DetailSection title={t("接口信息")}>
                 <div className={styles.detailGrid}>
                   <DetailItem label={t("入口请求地址")} value={formatEntryRequestUrl(selectedRow)} wide copyable />
@@ -168,8 +205,9 @@ export function RequestLogDetailSideSheet({ requestId, onClose, onNavigate, navi
           <Tabs.TabPane tab={t("请求")} itemKey="request">
             <div className={styles.tabContent}>
               <AttemptSelector rows={rows} selectedRow={selectedRow} onSelect={setSelectedAttemptId} compact />
-              <CapturedSection title={t("请求 Headers")} value={formatCapturedJson(selectedRow.req_headers_json, language)} />
-              <CapturedSection title={t("请求 Body")} value={formatCapturedBody(selectedRow.req_body_b64, language, {
+              {searchBar}
+              <CapturedSection find={find} title={t("请求 Headers")} value={formatCapturedJson(selectedRow.req_headers_json, language)} />
+              <CapturedSection find={find} title={t("请求 Body")} value={formatCapturedBody(selectedRow.req_body_b64, language, {
                 clearedAt: selectedRow.req_body_cleared_at,
                 cleanupReason: selectedRow.req_body_cleanup_reason,
                 captureState: selectedRow.capture_state,
@@ -179,8 +217,9 @@ export function RequestLogDetailSideSheet({ requestId, onClose, onNavigate, navi
           <Tabs.TabPane tab={t("响应")} itemKey="response">
             <div className={styles.tabContent}>
               <AttemptSelector rows={rows} selectedRow={selectedRow} onSelect={setSelectedAttemptId} compact />
-              <CapturedSection title={t("响应 Headers")} value={formatCapturedJson(selectedRow.res_headers_json, language)} />
-              <CapturedSection title={t("响应 Body")} value={formatCapturedBody(selectedRow.res_body_b64, language, {
+              {searchBar}
+              <CapturedSection find={find} title={t("响应 Headers")} value={formatCapturedJson(selectedRow.res_headers_json, language)} />
+              <CapturedSection find={find} title={t("响应 Body")} value={formatCapturedBody(selectedRow.res_body_b64, language, {
                 clearedAt: selectedRow.res_body_cleared_at,
                 cleanupReason: selectedRow.res_body_cleanup_reason,
                 pending: selectedRow.is_stream && selectedRow.duration_ms == null,
@@ -297,7 +336,7 @@ function isProtocolSkip(row: RequestLogRow) {
   return row.route_reason === "protocol_unsupported";
 }
 
-function CapturedSection({ title, value }: { title: string; value: string }) {
+function CapturedSection({ title, value, find }: { title: string; value: string; find: string | null }) {
   const { t } = useAppPreferences();
   const isJson = isJsonDocument(value);
   const viewerHeight = title.includes("Headers") ? 220 : 300;
@@ -312,7 +351,7 @@ function CapturedSection({ title, value }: { title: string; value: string }) {
   return (
     <section className={styles.capture}>
       <div><span><strong>{title}</strong></span><Button aria-label={t("复制{title}", { title })} icon={<IconCopy />} theme="borderless" size="small" onClick={() => void copy()} /></div>
-      {isJson ? (
+      {find ? <pre className={styles.matches}>{value.split("\n").filter(line => line.toLowerCase().includes(find.toLowerCase())).join("\n") || t("没有匹配内容")}</pre> : isJson ? (
         <div className={styles.jsonContainer}>
           <JsonViewer
             className={styles.jsonViewer}

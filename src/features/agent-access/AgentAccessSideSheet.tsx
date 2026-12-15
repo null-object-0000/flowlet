@@ -1,3 +1,5 @@
+import { canonicalModelKey } from "../../domains/modelCatalog/identity";
+import { proxyCommands } from "../../domains/proxy/commands";
 import { useEffect, useMemo, useState } from "react";
 import { Button, Collapsible, Select, SideSheet, Switch, Tabs, Tag, Typography } from "@douyinfe/semi-ui-19";
 import { IconChevronDown, IconCopy, IconRefresh } from "@douyinfe/semi-icons";
@@ -92,6 +94,24 @@ export function AgentAccessSideSheet({
   const meta = agentPlugin(agent);
   const adapter = agentAccessAdapter(meta.globalConfigAdapterId);
   const name = meta.name;
+  const [checking, setChecking] = useState(false);
+  const [verification, setVerification] = useState("");
+  useEffect(() => { setVerification(""); }, [agent, visible, globalConfig, globalConfigBusy]);
+  const verify = async () => {
+    setChecking(true);
+    setVerification("");
+    try {
+      const ids = await proxyCommands.probe(meta.endpointSuffix === "/anthropic" ? "anthropic" : "openai");
+      const configured = globalConfig?.primary_model;
+      const matched = configured && modelSelectors.some(selector => selector.id === "primary" &&
+        selector.options.some(option => canonicalModelKey(option.value) === canonicalModelKey(configured)));
+      const state = globalConfig?.state !== "flowlet" ? t("当前配置尚未接入 Flowlet。")
+        : !configured ? t("没有读到默认模型。") : matched ? t("默认模型已开放。") : t("默认模型未开放，请重新选择。");
+      setVerification(state + " " + t("代理鉴权通过，模型列表返回 {count} 项。未执行推理。", { count: ids.length }));
+    } catch {
+      setVerification(t("未能读取模型列表，请检查代理状态和客户端 Token。"));
+    } finally { setChecking(false); }
+  };
   const endpoint = `${baseUrl}${meta.endpointSuffix}`;
   const token = clientToken || "<Client Token>";
   const displayedToken = clientToken ? MASKED_TOKEN : token;
@@ -226,6 +246,11 @@ export function AgentAccessSideSheet({
                   value={globalConfig.settings_path}
                   onCopy={() => onCopy(globalConfig.settings_path, t("{label} 已复制", { label: t("配置文件") }))}
                 />
+                <div className={styles.verify}>
+                  <Button size="small" loading={checking} onClick={() => void verify()}>{t("验证代理接入")}</Button>
+                  {meta.sessionTypes.map(session => <a key={session.id} href={`#/sessions?agent=${encodeURIComponent(session.id)}`}>{t("最近会话")} {meta.sessionTypes.length > 1 ? session.name : ""}</a>)}
+                  <span role="status">{globalConfigBusy ? t("正在更新配置…") : verification}</span>
+                </div>
                 {meta.showsCredentialsFile && globalConfig.credentials_path ? (
                   <ConfigRow
                     label={t("凭据文件")}

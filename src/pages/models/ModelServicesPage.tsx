@@ -1,5 +1,6 @@
+import { usePageMemory, usePageScroll } from "../../shared/ui/usePageMemory";
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams, useNavigate } from "react-router-dom";
 import { Button, Modal, Toast } from "@douyinfe/semi-ui-19";
 import { IconCopy, IconInfoCircle } from "@douyinfe/semi-icons";
 import { ModelsServiceCapabilityListView, ModelsServiceDetailView, ModelsServiceInfoBannerView, ModelsServiceMetricGridView, ModelsServiceRefreshActionView, ModelsServiceRouteOverviewView, ModelsServiceSectionView, ModelsServiceTabContentView, ModelsServiceToolbarView, ModelsServiceView, type ModelsServiceItemModel, type ModelsServiceRouteModel } from "@flowlet/product-ui";
@@ -174,20 +175,24 @@ export function ModelServicesPage() {
   const modelsDevCatalogEntry = useLocalModelsDevCatalog();
   const syncModelCatalogs = useModelCatalogsSync();
   const actions = useModelActions();
-  const [searchParams] = useSearchParams();
+  usePageScroll();
+  const [searchParams, setParams] = useSearchParams();
+  const accountId = searchParams.get("account");
   const navigationKey = useLocation().key;
-  const [search, setSearch] = useState("");
-  const [channelFilter, setChannelFilter] = useState("all");
+  const [lastKey, setLastKey] = useState(navigationKey);
+  const [search, setSearch] = usePageMemory("search", "");
+  const [channelFilter, setChannelFilter] = usePageMemory("channel", "all");
   // 支持从概览页「开放模型」入口跳转并自动选中对应模型（?model=<规范模型 ID>）。
-  const [selectedModel, setSelectedModel] = useState<string | null>(() => searchParams.get("model"));
+  const [selectedModel, setSelectedModel] = usePageMemory<string | null>("model", () => searchParams.get("model"));
 
   const models = useMemo(
     () => buildModelServiceItems(routes.data ?? [], accounts.data ?? [], channels.data ?? []),
     [accounts.data, channels.data, routes.data],
   );
   const filtered = useMemo(
-    () => filterModelServiceItems(models, search, channelFilter),
-    [channelFilter, models, search],
+    () => filterModelServiceItems(models, search, channelFilter).filter(item =>
+      !accountId || item.routeGroups.some(route => route.accountId === accountId)),
+    [accountId, channelFilter, models, search],
   );
 
   useEffect(() => {
@@ -199,12 +204,14 @@ export function ModelServicesPage() {
 
   // 同页快速跳转也要重新定位，并清除可能遮住目标的旧筛选。
   useEffect(() => {
+    if (navigationKey === lastKey) return;
+    setLastKey(navigationKey);
     const target = searchParams.get("model");
     if (!target) return;
     setSearch("");
     setChannelFilter("all");
     setSelectedModel(target);
-  }, [navigationKey, searchParams]);
+  }, [navigationKey, searchParams, lastKey]);
 
   const selected = filtered.find((model) => model.publicModel === selectedModel) ?? null;
   const busyModel = actions.toggleExposedModel.isPending
@@ -309,6 +316,7 @@ export function ModelServicesPage() {
   return (
     <main className={styles.page}>
       <PageHeader title={t("模型服务")} subtitle={t("管理对外模型、渠道能力与请求路由")}>
+        {accountId && <Button size="small" onClick={() => setParams({})}>{accounts.data?.find(a => a.id === accountId)?.name ?? t("渠道账号")} · {t("清除筛选")} ×</Button>}
         <ModelsServiceRefreshActionView label={t(import.meta.env.MODE === "web" ? "刷新数据" : "同步渠道预设")} onClick={import.meta.env.MODE === "web" ? refresh : openSyncPresets} loading={syncPending} />
       </PageHeader>
 
@@ -495,7 +503,15 @@ function ModelDetail({ model, accounts, channels, catalogJson, modelsDevCatalogJ
   onRemoveRoute: (modelId: string, routeGroup: ModelRouteGroup) => void;
   t: (source: string, values?: Record<string, string | number>) => string;
 }) {
-  const [activeTab, setActiveTab] = useState("basic");
+  const navigate = useNavigate();
+  const [activeTab, setActiveTab] = usePageMemory("modelTab", "basic");
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  useEffect(() => setCopied(false), [model?.publicModel]);
   const [pricingNow, setPricingNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -578,9 +594,10 @@ function ModelDetail({ model, accounts, channels, catalogJson, modelsDevCatalogJ
   };
 
   const copyModelName = async () => {
+    setCopied(false);
     try {
       await copyText(model.publicModel);
-      Toast.success(t("已复制"));
+      setCopied(true);
     } catch {
       Toast.error(t("复制失败"));
     }
@@ -589,12 +606,21 @@ function ModelDetail({ model, accounts, channels, catalogJson, modelsDevCatalogJ
   return <ModelsServiceDetailView
     logo={<ModelLogo model={model} />}
     title={model.publicModel}
-    subtitle={`${t("渠道模型")} · ${accountLabel}`}
-    headerAction={<Button aria-label={t("复制模型名称")} title={t("复制模型名称")} icon={<IconCopy />} theme="borderless" size="small" onClick={() => void copyModelName()} />}
+    subtitle={`${t(model.available ? "可用" : "不可用")} · ${accountLabel} · ${[...new Set(model.routes.filter(r => r.enabled).map(r => r.client_protocol))].join(" / ") || "—"}`}
+    headerAction={<><Button size="small" theme="borderless" onClick={() => navigate(`/logs?model=${encodeURIComponent(model.publicModel)}`)}>{t("查看请求")}</Button><Button aria-label={t("复制模型名称")} title={t("复制模型名称")} icon={copied ? <span aria-label={t("已复制")}>✓</span> : <IconCopy />} theme="borderless" size="small" onClick={() => void copyModelName()} /></>}
     activeKey={activeTab}
     onTabChange={setActiveTab}
     tabs={[
       { key: "basic", label: t("基础信息"), content: <>
+          <ModelsServiceSectionView title={t("当前路由顺序")}>
+            <div className={styles.routeSummary}>
+              {routeViewModels.filter(r => r.enabled && r.usable).slice(0, 3).map((route, index) =>
+                <button type="button" key={route.key} onClick={() => setActiveTab("routing")}>
+                  <strong>{index + 1}. {route.title}</strong><span>{model.routeGroups.find(group => group.key === route.key)?.upstreamModel}</span>
+                </button>)}
+              {!routeViewModels.some(r => r.enabled && r.usable) && <span>{t("无可用账号")}</span>}
+            </div>
+          </ModelsServiceSectionView>
           <ModelBasicInfoTab
             resolved={resolved}
             channelName={model.channelName}

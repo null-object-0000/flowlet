@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox, Input, Pagination, Progress, Select, SideSheet, Space, Switch, Tag, Toast, Typography } from "@douyinfe/semi-ui-19";
 import { IconChevronDown, IconChevronUp, IconExternalOpen, IconRefresh } from "@douyinfe/semi-icons";
@@ -101,6 +101,8 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
   const [deviceOverrideEnabled, setDeviceOverrideEnabled] = useState(
     () => mode.kind === "create" || Boolean(mode.account.base_url_override || mode.account.anthropic_base_url_override),
   );
+  const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
+  const connectionRevision = useRef(0);
   const [testing, setTesting] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [modelPage, setModelPage] = useState(1);
@@ -191,6 +193,14 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
   const currentDraft = draft;
 
   function update(patch: Partial<ChannelAccount>) {
+    if (["api_key", "channel_id", "base_url_override", "workspace_default_base_url", "use_upstream_proxy"].some(key => key in patch)) {
+      connectionRevision.current++;
+      setFeedback(null);
+      if (!isEdit) {
+        setCandidates(null);
+        patch = { ...patch, synced_models: null, exposed_models: null, models_synced_at: null };
+      }
+    }
     setDraft((current) => current ? { ...current, ...patch, updated_at: new Date().toISOString() } : current);
   }
 
@@ -203,6 +213,7 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
     const nextIsQwen = channelId === QWEN_CHANNEL_ID;
     update({
       channel_id: channelId,
+      api_key: "",
       name: count === 0 ? t("{name} 主账号", { name: next?.name ?? t("渠道") }) : t("{name} 账号 {count}", { name: next?.name ?? t("渠道"), count: count + 1 }),
       resource_mode: defaultResourceMode(channelId),
       resource_sync_mode: channelId === "longcat" || nextIsQwen || channelId === ZHIPU_CHANNEL_ID ? "auto" : "manual",
@@ -251,13 +262,16 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
       Toast.warning(t("测试连接需要先填写 OpenAI Base URL"));
       return;
     }
+    const revision = connectionRevision.current;
+    setFeedback(null);
     setTesting(true);
     try {
       await onTestConnection({ channel_id: currentDraft.channel_id, api_key: currentDraft.api_key.trim(), base_url_override: effectiveOpenAiBaseUrl(currentDraft), use_upstream_proxy: currentDraft.use_upstream_proxy });
+      if (connectionRevision.current !== revision) return;
       update({ credential_status: "healthy", last_error: null });
-      Toast.success(t("连接成功，API Key 有效"));
+      setFeedback({ error: false, text: t("连接成功，API Key 有效") });
     } catch (error) {
-      Toast.error(t("测试连接失败：{message}", { message: toAppError(error, "account_test_failed").message }));
+      if (connectionRevision.current === revision) setFeedback({ error: true, text: t("测试连接失败：{message}", { message: toAppError(error, "account_test_failed").message }) });
     } finally {
       setTesting(false);
     }
@@ -293,9 +307,12 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
       return;
     }
     if (customChannel && !effectiveOpenAiBaseUrl(currentDraft)) {
-      Toast.warning(t("拉取模型列表需要先填写 OpenAI Base URL"));
+      setAdvancedOpen(true);
+      setFeedback({ error: true, text: t("拉取模型列表需要先填写 OpenAI Base URL") });
       return;
     }
+    const revision = connectionRevision.current;
+    setFeedback(null);
     setFetchingModels(true);
     try {
       const result = await accountCommands.fetchChannelModels({
@@ -304,6 +321,7 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
         base_url_override: effectiveOpenAiBaseUrl(currentDraft),
         use_upstream_proxy: currentDraft.use_upstream_proxy,
       });
+      if (connectionRevision.current !== revision) return;
       const upstreamModels = result.models.filter((item) => item.model.trim());
       // 决策模型是目录声明的固定资源，标准对话 /models 列表可能不返回它；
       // 渠道声明 systemone 且账号有网关地址时补进候选，仍由用户显式勾选。
@@ -320,7 +338,7 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
           .map((id) => ({ model: id, display_name: null })),
       ];
       if (models.length === 0 && result.errors.length > 0) {
-        Toast.error(t("拉取模型列表失败：{message}", { message: result.errors[0] }));
+        setFeedback({ error: true, text: t("拉取模型列表失败：{message}", { message: result.errors[0] }) });
         return;
       }
       // 白名单仍按规范模型判断，但勾选值保留上游原始 ID：同一规范模型可能对应
@@ -341,10 +359,10 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
       if (result.errors.length > 0) {
         Toast.warning(t("模型列表已获取，但部分请求失败：{message}", { message: result.errors[0] }));
       } else {
-        Toast.success(t("已获取 {count} 个可用模型", { count: models.length }));
+        setFeedback({ error: false, text: t("连接成功，发现 {count} 个上游模型", { count: models.length }) });
       }
     } catch (error) {
-      Toast.error(t("拉取模型列表失败：{message}", { message: toAppError(error, "account_sync_failed").message }));
+      if (connectionRevision.current === revision) setFeedback({ error: true, text: t("拉取模型列表失败：{message}", { message: toAppError(error, "account_sync_failed").message }) });
     } finally {
       setFetchingModels(false);
     }
@@ -462,16 +480,21 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
       footer={(
         <div className={styles.footer}>
           <Button onClick={onClose}>{t("取消")}</Button>
-          {!isSubscriptionCreate ? (
+          {!isSubscriptionCreate && (isEdit || !channel?.supports_model_list) ? (
             <Button disabled={!draft.api_key.trim()} loading={testing} onClick={() => void handleTest()}>{t("测试连接")}</Button>
           ) : null}
           {!isSubscriptionCreate ? (
-            <Button theme="solid" type="primary" loading={saving} onClick={() => void handleSave()}>{t(isEdit ? "保存修改" : "保存账号")}</Button>
+            <Button theme="solid" type="primary" loading={saving} disabled={fetchingModels || testing} onClick={() => void handleSave()}>{t(isEdit ? "保存修改" : "保存账号")}</Button>
           ) : null}
         </div>
       )}
     >
       <div className={styles.content}>
+        {!isEdit && !isSubscriptionCreate && channel?.supports_model_list && <div className={styles.steps}>
+          <strong>{t("连接信息")}</strong><span>→</span>
+          <strong data-active={Boolean(draft.api_key.trim())}>{t("发现模型")}</strong><span>→</span>
+          <strong data-active={Boolean(candidates?.length)}>{t("选择开放模型")}</strong>
+        </div>}
         <section className={`${styles.section} ${styles.basic}`}>
           <h3>{t("基础信息")}</h3>
           {!isEdit ? (
@@ -542,6 +565,7 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
                 <Input aria-label="API Key" mode="password" value={draft.api_key} placeholder={t("请输入渠道 API Key")} onChange={(value) => update({ api_key: value })} />
               </Field>
 
+              {feedback && <div role="status" className={styles.feedback} data-error={feedback.error}>{feedback.text}</div>}
               {channel?.id === OPENAI_API_CHANNEL_ID ? (
                 <Text className={styles.apiCreditHelp} type="tertiary" size="small">
                   {t("先在 OpenAI 平台领取订阅赠送的 API 额度，再填写所绑定组织的项目 API Key。API 余额请在平台账单页查看，可在此手动维护。")}
@@ -715,10 +739,11 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
               <Button
                 size="small"
                 icon={<IconRefresh />}
+                disabled={!draft.api_key.trim() || testing}
                 loading={fetchingModels}
                 onClick={() => void handleFetchModels()}
               >
-                {t("拉取模型列表")}
+                {t(isEdit || candidates ? "拉取模型列表" : "测试连接并拉取模型")}
               </Button>
             </div>
             {candidates == null ? null : candidates.length === 0 ? (

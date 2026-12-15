@@ -1,3 +1,5 @@
+import { editAccountFromHash } from "../../features/channel-accounts/AccountActionOverlay";
+import { usePageScroll } from "../../shared/ui/usePageMemory";
 import { useAntigravityAccounts, useAntigravityAccountActions } from "../../features/channel-accounts/useAntigravityAccounts";
 import { AntigravityAccountSideSheet } from "../../features/channel-accounts/AntigravityAccountView";
 import { useState } from "react";
@@ -25,7 +27,8 @@ export function OverviewPage() {
   const accounts = useAccounts();
   const presets = useChannelPresets();
   const accountActions = useAccountActions(presets.data ?? []);
-  const [accountRequest, setAccountRequest] = useState<AccountActionRequest | null>(null);
+  usePageScroll();
+  const [accountRequest, setAccountRequest] = useState<AccountActionRequest | null>(editAccountFromHash);
   const [detailsVisible, setDetailsVisible] = useState(false);
   const routes = useRouteCandidates();
   const bindConfig = useProxyBindConfig();
@@ -125,7 +128,7 @@ export function OverviewPage() {
           baseUrl={baseUrl}
           bindConfig={bindConfig.data}
           onAccountRequest={setAccountRequest}
-          onToggleAccount={(accountId, enabled) => void toggleAccount(accountId, enabled)}
+          onToggleAccount={toggleAccount}
           accountActionBusy={accountActions.saveAll.isPending}
           onOpenCodexAgent={(accountId) => {
             setFocusedCodexAccount(accountId ?? "");

@@ -45,7 +45,7 @@ export function defaultCaptureConfig(): LogCaptureConfig {
     capture_res_headers: true,
     capture_res_body: true,
     max_body_bytes: 1024 * 1024,
-    redact_sensitive_headers: false,
+    redact_sensitive_headers: true,
     body_retention_days: 3,
     body_max_size_mb: 512,
     body_prune_ratio: 0.1,

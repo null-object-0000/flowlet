@@ -128,7 +128,7 @@ export function UsageAnalysisView({
           ) : null}
         </header>
 
-        <div className={styles.body}>
+        <div className={styles.body} data-sparse={entries.length <= 3}>
           <div className={styles.rankPane}>
             <div className={styles.rankHead}>
               <span>{labels.rankObject}</span>

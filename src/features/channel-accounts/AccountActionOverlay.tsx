@@ -156,3 +156,8 @@ function resolveRequestedEditor(
   const account = accounts.find((item) => item.id === request.accountId);
   return account ? { kind: "edit", account } : null;
 }
+
+export function editAccountFromHash(): AccountActionRequest | null {
+  const accountId = new URLSearchParams(window.location.hash.split("?")[1]).get("account");
+  return accountId ? { kind: "edit", accountId } : null;
+}

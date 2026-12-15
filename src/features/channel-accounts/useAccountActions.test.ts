@@ -3,7 +3,6 @@ import { accountCommands } from "../../domains/account/commands";
 import { modelCommands } from "../../domains/model/commands";
 import type { ChannelAccount } from "../../domains/account/types";
 import type { ChannelPreset } from "../../domains/channel/types";
-import type { RouteCandidate } from "../../domains/model/types";
 import { refreshSavedAccounts } from "./useAccountActions";
 
 vi.mock("lottie-web", () => ({
@@ -27,25 +26,10 @@ const preset = {
   supported_protocols: ["openai", "anthropic"],
 } as ChannelPreset;
 
-function route(upstream: string, protocol: "openai" | "anthropic"): RouteCandidate {
-  return {
-    id: `route-${upstream}-${protocol}`,
-    virtual_model_id: upstream,
-    channel_id: "deepseek",
-    account_id: account.id,
-    upstream_model: upstream,
-    client_protocol: protocol,
-    priority: 0,
-    enabled: true,
-    created_at: "old",
-    updated_at: "old",
-  };
-}
-
 afterEach(() => vi.restoreAllMocks());
 
 describe("refreshSavedAccounts", () => {
-  it("refreshes balance and reconciles routes from the user-selected exposed_models", async () => {
+  it("refreshes only balance after the atomic account save", async () => {
     const queryBalance = vi.spyOn(accountCommands, "queryBalance").mockResolvedValue({
       balance: 100,
       currency: "CNY",
@@ -61,12 +45,9 @@ describe("refreshSavedAccounts", () => {
     expect(queryBalance).toHaveBeenCalledWith(account.id);
     // 模型列表只在编辑器里由用户手动拉取，保存流程绝不自动拉取。
     expect(fetchChannelModels).not.toHaveBeenCalled();
-    expect(listRoutes).toHaveBeenCalledOnce();
-    // 按白名单 ∩ /models 结果 ∩ 用户勾选生成路由。
-    expect(saveRoutes).toHaveBeenCalledWith(expect.arrayContaining([
-      expect.objectContaining({ virtual_model_id: "deepseek-v4-pro", account_id: account.id }),
-    ]));
-    expect(result).toEqual({ balanceRequested: true, routesUpdated: true, failures: [] });
+    expect(listRoutes).not.toHaveBeenCalled();
+    expect(saveRoutes).not.toHaveBeenCalled();
+    expect(result).toEqual({ balanceRequested: true, failures: [] });
   });
 
   it("leaves routes untouched for accounts not configured in the new flow (exposed_models = null)", async () => {
@@ -87,33 +68,7 @@ describe("refreshSavedAccounts", () => {
     // 余额刷新与对账无关，仍照常执行；但没有任何已配置账号时不触发路由读写。
     expect(listRoutes).not.toHaveBeenCalled();
     expect(saveRoutes).not.toHaveBeenCalled();
-    expect(result).toEqual({ balanceRequested: true, routesUpdated: false, failures: [] });
-  });
-
-  it("removes routes for models the user deselected", async () => {
-    vi.spyOn(accountCommands, "queryBalance").mockResolvedValue({
-      balance: null,
-      currency: null,
-      is_available: false,
-      error: null,
-    });
-    vi.spyOn(modelCommands, "listRouteCandidates").mockResolvedValue([
-      route("deepseek-v4-flash", "openai"),
-      route("deepseek-v4-flash", "anthropic"),
-      route("deepseek-v4-pro", "openai"),
-    ]);
-    const saveRoutes = vi.spyOn(modelCommands, "saveRouteCandidates").mockResolvedValue();
-
-    const result = await refreshSavedAccounts(
-      [{ ...account, exposed_models: ["deepseek-v4-pro"] }],
-      [preset],
-    );
-
-    expect(saveRoutes).toHaveBeenCalledOnce();
-    const saved = saveRoutes.mock.calls[0][0];
-    expect(saved.some((item) => item.upstream_model === "deepseek-v4-flash")).toBe(false);
-    expect(saved.some((item) => item.upstream_model === "deepseek-v4-pro" && item.client_protocol === "openai")).toBe(true);
-    expect(result.routesUpdated).toBe(true);
+    expect(result).toEqual({ balanceRequested: true, failures: [] });
   });
 
   it("skips disabled accounts and unsupported capabilities", async () => {
@@ -132,10 +87,9 @@ describe("refreshSavedAccounts", () => {
     );
 
     expect(queryBalance).not.toHaveBeenCalled();
-    // 已配置（exposed_models 非 null）但停用的账号仍要对账：停用后路由应被清空。
-    expect(listRoutes).toHaveBeenCalledOnce();
+    expect(listRoutes).not.toHaveBeenCalled();
     expect(saveRoutes).not.toHaveBeenCalled(); // 本来就没有路由，无差异不落库
-    expect(result).toEqual({ balanceRequested: false, routesUpdated: false, failures: [] });
+    expect(result).toEqual({ balanceRequested: false, failures: [] });
   });
 
   it("auto-syncs balance for an OpenRouter account (supports_balance_query)", async () => {
@@ -167,11 +121,11 @@ describe("refreshSavedAccounts", () => {
     const result = await refreshSavedAccounts([openrouterAccount], [openrouterPreset]);
 
     expect(queryBalance).toHaveBeenCalledWith(openrouterAccount.id);
-    expect(result).toEqual({ balanceRequested: true, routesUpdated: true, failures: [] });
+    expect(result).toEqual({ balanceRequested: true, failures: [] });
     // 未设账号级 OpenAI Base URL 覆盖，不跳过官方余额同步。
     expect(queryBalance).toHaveBeenCalledOnce();
-    expect(listRoutes).toHaveBeenCalledOnce();
-    expect(saveRoutes).toHaveBeenCalled();
+    expect(listRoutes).not.toHaveBeenCalled();
+    expect(saveRoutes).not.toHaveBeenCalled();
   });
 
   it("keeps the save successful and reports upstream refresh failures", async () => {
@@ -184,7 +138,6 @@ describe("refreshSavedAccounts", () => {
     expect(result.failures).toEqual([
       expect.objectContaining({ accountId: account.id, kind: "balance", message: "余额接口超时" }),
     ]);
-    expect(result.routesUpdated).toBe(true);
   });
 
   it("extracts messages from AppError objects instead of rendering object Object", async () => {

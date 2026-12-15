@@ -49,6 +49,11 @@ export function OverviewAgentAccessCard({ baseUrl, clientToken }: Props) {
   const applyGlobalConfig = async (options?: AgentGlobalConfigOptions) => {
     try {
       await activeGlobalConfig.apply.mutateAsync(options);
+      const checked = await activeGlobalConfig.query.refetch();
+      if (checked.isError || checked.data?.state !== "flowlet") {
+        Toast.warning(t("已写入配置，但回读状态异常，请检查接入设置。"));
+        return;
+      }
       Toast.success(t("配置已写入，请重启 {name} 后发起请求。", { name: activeAgentName }));
     } catch (error) {
       Toast.error(t("写入 {name} 全局配置失败：{message}", { name: activeAgentName, message: errorMessage(error) }));

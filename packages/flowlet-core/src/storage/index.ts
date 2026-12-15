@@ -294,8 +294,8 @@ export class SqliteStorage {
   }
 
   /** 返回规范化后的账号列表（Node Host save_channel_accounts 之后由 web 回读）。 */
-  saveChannelAccounts(accounts: JsonRow[]): JsonRow[] {
-    saveChannelAccounts(this.#db, accounts);
+  saveChannelAccounts(accounts: JsonRow[], routes?: JsonRow[]): JsonRow[] {
+    saveChannelAccounts(this.#db, accounts, routes);
     return this.listChannelAccounts();
   }
 

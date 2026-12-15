@@ -569,7 +569,7 @@ test("A2/P0-4: 非流式透传状态/头/body，替换客户端凭据并改写�
   assert.match(String(log.upstream_url), /\/v1\/chat\/completions\?trace=1$/);
   assert.ok(typeof log.ttfb_ms === "number" && typeof log.duration_ms === "number");
   const capturedHeaders = JSON.parse(String(log.req_headers_json)) as JsonRow;
-  assert.equal(capturedHeaders.authorization, "Bearer upstream-key");
+  assert.equal(capturedHeaders.authorization, "[redacted]");
   assert.equal(capturedHeaders["x-flowlet-client"], undefined);
 });
 

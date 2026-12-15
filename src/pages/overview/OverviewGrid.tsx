@@ -23,7 +23,7 @@ type Props = {
   baseUrl: string;
   bindConfig?: ProxyBindConfig;
   onAccountRequest: (request: AccountActionRequest) => void;
-  onToggleAccount: (accountId: string, enabled: boolean) => void;
+  onToggleAccount: (accountId: string, enabled: boolean) => void | Promise<void>;
   accountActionBusy?: boolean;
   onOpenCodexAgent?: (accountId: string) => void;
 };
@@ -57,7 +57,8 @@ export function OverviewGrid({
           antigravityError={antigravityError}
           onOpenAntigravity={onOpenAntigravity}
           onCreate={(channelId) => onAccountRequest({ kind: "create", channelId })}
-          onEdit={(accountId) => onAccountRequest({ kind: "edit", accountId })}
+          onModels={(id) => navigate(`/models?account=${encodeURIComponent(id)}`)}
+            onEdit={(accountId) => onAccountRequest({ kind: "edit", accountId })}
           onToggle={onToggleAccount}
           onDelete={(accountId) => onAccountRequest({ kind: "delete", accountId })}
           onOpenCodexAgent={onOpenCodexAgent}

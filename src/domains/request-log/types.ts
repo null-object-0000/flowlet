@@ -1,7 +1,7 @@
 export type RequestLogStatusFilter = "all" | "success" | "error";
 export type RequestLogTimeRange = "1h" | "6h" | "today" | "7d" | "all";
 /** 模型筛选来源维度：对外模型（public/virtual）或路由目标模型（upstream）。 */
-export type RequestLogModelKind = "public" | "upstream";
+export type RequestLogModelKind = "public" | "upstream" | "canonical";
 
 export type RequestLogFilter = {
   page: number;

@@ -190,7 +190,7 @@ Electron 具体路径以 `packages/flowlet-desktop/src/paths.ts` 为准；Node �
   "capture_res_headers": true,       // 记录响应 Header
   "capture_res_body": true,          // 记录响应 Body
   "max_body_bytes": 1048576,         // 单条 Body 最大字节数（1 MB）
-  "redact_sensitive_headers": false, // 是否脱敏敏感 Header
+  "redact_sensitive_headers": true, // 额外屏蔽来源页及转发 IP
   "body_retention_days": 7,          // Body 保留天数（-1=永久, 0=不保留, N=保留 N 天后清除）
   "body_max_size_mb": 1024,          // Body 数据体积上限（MB），超出后按比例清理最老的记录（0=不限制）
   "body_prune_ratio": 0.1            // 超出体积上限时，清理最老记录的比例（0.0~1.0）
@@ -206,7 +206,7 @@ Electron 具体路径以 `packages/flowlet-desktop/src/paths.ts` 为准；Node �
 | `capture_res_headers` | `bool` | `true` | 是否记录响应 Header |
 | `capture_res_body` | `bool` | `true` | 是否记录响应 Body |
 | `max_body_bytes` | `number` | `1048576` | 单条 Body 截断上限（1 MB） |
-| `redact_sensitive_headers` | `bool` | `false` | 关闭时原样保存、展示和复制；开启后，`authorization` / `x-api-key` / `cookie` / `set-cookie` / `x-auth-token` 在落库前被替换为 `[redacted]` |
+| `redact_sensitive_headers` | `bool` | `true` | 鉴权头和 Cookie 始终替换为 `[redacted]`。开启时还会遮盖 `x-forwarded-for`、`x-real-ip`、`forwarded` 和 `referer` |
 | `body_retention_days` | `number` | `7` | Body 保留天数：`-1` = 永久保留；`0` = 不保留（落库后立即清除 Body）；`N` = 保留 N 天后自动清除 |
 | `body_max_size_mb` | `number` | `1024` | Body 数据体积上限（MB）。超出后按 `body_prune_ratio` 比例清理至少一小时前、已有完整 Token 统计的记录。`0` = 不限制（仅受 `body_retention_days` 控制） |
 | `body_prune_ratio` | `number` | `0.1` | 超出 `body_max_size_mb` 时，单次清理最老记录的比例（`0.0`~`1.0`）。例如 `0.1` = 清理最老的 10%（按 `created_at` 升序），将体积压回阈值以下 |
@@ -224,7 +224,7 @@ Electron 具体路径以 `packages/flowlet-desktop/src/paths.ts` 为准；Node �
   `request-captures/`；SQLite 只保存随机读取所需的相对路径、offset、长度和校验和。
 - 新请求的 `req_body_b64` / `res_body_b64` SQLite 列保持 `NULL`；旧数据库中尚未迁移的
   Body 仍可由详情与数据修复链路兼容读取。
-- UI 不再二次脱敏，展示和复制的内容与 SQLite 捕获内容一致。
+- 历史详情读取时屏蔽鉴权头，不回写旧文件。正文和错误仍可能包含敏感数据，分享时请使用「复制脱敏诊断」。
 - 清理仅针对输入、输出 Token 均已完成计算的记录，确保未完成计算的记录仍可重解析。
 - 桌面 Host 与 Web / Docker Host 都在应用启动 15 分钟后执行第一次清理，之后每 15 分钟执行一次；任务在后台线程运行，并写入任务日志。每轮先把最多 200 条旧 SQLite Body 搬迁到捕获文件，文件引用提交成功后才清空旧列；随后执行过期和超限清理。完成后，已启用增量回收的数据库最多向文件系统归还 64 MB 空闲页，避免长时间锁库。
 - 过期清理与体积上限清理都会记录请求、响应 Body 各自的清理时间与原因，详情页可区分“未捕获”“数据过期被清理”和“因空间上限被清理”。
@@ -655,13 +655,13 @@ LongCat 同时登记 `LongCat-2.0` 与 `LongCat-2.5`，两者是独立模型身�
 - `channel_accounts.synced_models` / `models_synced_at` 保存最近一次 `/models` 结果，
   既作为编辑器候选池缓存，也作为已配置账号生成路由时的来源校验；未在
   `synced_models` 中的模型不会生成或保留路由。
-- 保存账号时前端按 `exposed_models` 对账路由：删除取消勾选模型关联的直连路由、补齐新勾选模型的直连路由，
+- 保存账号时 Node Host 在同一 SQLite 事务中写入账号并按 `exposed_models` 对账路由：删除取消勾选模型关联的直连路由、补齐新勾选模型的直连路由，
   保留用户已有的启停状态、优先级和时间戳。
 - 自动补齐路由时，只有全局最早创建的渠道账号的新路由默认开启；后续新增的任何官方
   或自定义渠道账号，其新路由默认关闭并等待用户手动开启。已有路由的启停状态不追溯修改。
 - 合并逻辑前后端各一份：`packages/flowlet-core/src/config/index.ts` 的 `mergeDefaultRoutes`
   与 `src/domains/model/commands.ts` 的 `mergeDefaultRoutes`，行为必须一致（只追加缺失路由，
-  不覆盖用户已有的启停状态、优先级和时间戳；删除动作由前端 `reconcileAccountRoutes` 在保存时执行）。
+  不覆盖用户已有的启停状态、优先级和时间戳；删除动作由 Node `reconcileSelectedRoutes` 在保存和启动时执行）。
 - `custom` 渠道不例外：模型必须来自该账号 `/models` 返回结果，并与全局白名单取交集；
   白名单外模型展示为“不支持”且禁用勾选，不能进入 `exposed_models` 或生成路由。
 - `openrouter` 是聚合渠道：`/models` 返回全部主流模型（带 `vendor/` 前缀，按

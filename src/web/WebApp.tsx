@@ -1,3 +1,5 @@
+import { editAccountFromHash } from "../features/channel-accounts/AccountActionOverlay";
+import { usePageScroll } from "../shared/ui/usePageMemory";
 import { PersonalAccessPanel } from "./PersonalAccessPanel";
 import { SecurityAuditPanel } from "./SecurityAuditPanel";
 import { UsersPanel } from "./UsersPanel";
@@ -523,6 +525,7 @@ function WebSettings({
 }
 
 function WebAccounts() {
+  usePageScroll();
   const accountsQuery = useAccounts();
   const presetsQuery = useChannelPresets();
   const accounts = accountsQuery.data ?? [];
@@ -530,7 +533,7 @@ function WebAccounts() {
   // headless / Docker Host 由服务端每 5 分钟同步官方余额，页面按分钟拉取最新快照。
   const snapshotsQuery = useLatestBalanceSnapshots(accounts.length > 0, 60_000);
   const actions = useAccountActions(presets);
-  const [request, setRequest] = useState<AccountActionRequest | null>(null);
+  const [request, setRequest] = useState<AccountActionRequest | null>(() => editAccountFromHash());
   const navigate = useNavigate();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [restarting, setRestarting] = useState(false);
@@ -633,7 +636,7 @@ function WebAccounts() {
             todayUsage={today.data ?? null}
             onOpenUsage={() => navigate("/usage")}
             onOpenDetails={() => setDetailsOpen(true)}
-            showConnectionTest={false}
+            showConnectionTest
             proxyScope={isDesktopClient ? "remote" : "local"}
           />
         </>
@@ -648,14 +651,15 @@ function WebAccounts() {
             snapshots={snapshotsQuery.data ?? []}
             busy={actions.saveAll.isPending}
             onCreate={(channelId) => setRequest({ kind: "create", channelId })}
+            onModels={(id) => navigate(`/models?account=${encodeURIComponent(id)}`)}
             onEdit={(accountId) => setRequest({ kind: "edit", accountId })}
             onDelete={(accountId) => setRequest({ kind: "delete", accountId })}
             onToggle={(id, enabled) => {
-              void actions.saveAll
+              return actions.saveAll
                 .mutateAsync(
                   accounts.map((a) => (a.id === id ? { ...a, enabled } : a)),
                 )
-                .catch(report);
+                .then(() => undefined).catch(error => { report(error); });
             }}
           />
         }

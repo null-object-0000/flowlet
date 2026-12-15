@@ -1,3 +1,4 @@
+import { usePageMemory, usePageScroll } from "../../shared/ui/usePageMemory";
 import { useEffect, useMemo, useState } from "react";
 import { Button, Pagination, Toast, Typography } from "@douyinfe/semi-ui-19";
 import { IconRefresh } from "@douyinfe/semi-icons";
@@ -50,11 +51,18 @@ export function AgentSessionsPage({ hostMode = "desktop" }: { hostMode?: AgentSe
     () => devices.find((device) => device.isCurrent)?.deviceId ?? null,
     [devices],
   );
-  const [deviceId, setDeviceId] = useState<string | null>(null);
-  const [filter, setFilter] = useState<AgentSessionFilter>(DEFAULT_AGENT_SESSION_FILTER);
-  const [searchDraft, setSearchDraft] = useState("");
+  const [deviceId, setDeviceId] = usePageMemory<string | null>("sessionDevice", null);
+  usePageScroll();
+  const [filter, setFilter] = usePageMemory<AgentSessionFilter>("sessions", () => {
+    const agent = new URLSearchParams(window.location.hash.split("?")[1]).get("agent");
+    return AGENT_SESSION_OPTIONS.some(item => item.id === agent)
+      ? { ...DEFAULT_AGENT_SESSION_FILTER, agentType: agent as AgentSessionType }
+      : DEFAULT_AGENT_SESSION_FILTER;
+  });
+  const [searchDraft, setSearchDraft] = useState(filter.search);
   const refresh = useRefreshControl({ intervalMs: 15_000 });
   const [selectedSession, setSelectedSession] = useState<AgentSessionRow | null>(null);
+  const [resume, setResume] = usePageMemory<string | null>("sessionRow", null);
   const { bodyRef, pageSize } = useResponsiveTablePageSize({ rowHeight: 54, initialPageSize: DEFAULT_AGENT_SESSION_FILTER.pageSize });
   const refreshSharedDevice = useRefreshSharedDevice(deviceId);
   const selectedDevice = devices.find((device) => device.deviceId === deviceId) ?? null;
@@ -107,6 +115,12 @@ export function AgentSessionsPage({ hostMode = "desktop" }: { hostMode?: AgentSe
     };
   }, [isCurrentDevice, sessions.data, remoteFiltered, filter]);
 
+  useEffect(() => {
+    if (!resume || selectedSession) return;
+    const row = page.rows.find(item => `${item.agentType}:${item.sessionId}` === resume);
+    if (row) setSelectedSession(row);
+  }, [resume, page.rows, selectedSession]);
+
   const loading = isCurrentDevice ? sessions.isLoading : sharedSessions.isLoading;
   const isError = isCurrentDevice ? sessions.isError : sharedSessions.isError;
   const errorMessageValue = isCurrentDevice
@@ -117,6 +131,7 @@ export function AgentSessionsPage({ hostMode = "desktop" }: { hostMode?: AgentSe
   const changeDevice = (next: string) => {
     if (!next || next === deviceId) return;
     setDeviceId(next);
+    setResume(null);
     setSelectedSession(null);
     setSearchDraft("");
     setFilter((current) => ({ ...DEFAULT_AGENT_SESSION_FILTER, pageSize: current.pageSize }));
@@ -293,7 +308,7 @@ export function AgentSessionsPage({ hostMode = "desktop" }: { hostMode?: AgentSe
           )}
           onOpenRow={(id) => {
             const row = page.rows.find((item) => `${item.agentType}:${item.sessionId}` === id);
-            if (row) setSelectedSession(row);
+            if (row) { setResume(id); setSelectedSession(row); }
           }}
         />
       ) : null}
@@ -302,7 +317,7 @@ export function AgentSessionsPage({ hostMode = "desktop" }: { hostMode?: AgentSe
           session={selectedSession}
           hostMode={hostMode}
           remote={Boolean(selectedSession.remoteDeviceId)}
-          onClose={() => setSelectedSession(null)}
+          onClose={() => { setResume(null); setSelectedSession(null); }}
           onViewRequestLogs={(sessionId) => navigate(`/logs?search=${encodeURIComponent(sessionId)}`)}
           onRefreshOverview={refreshSelectedSessionOverview}
         />

@@ -149,3 +149,9 @@
   .cardHeader { align-items: flex-start; flex-direction: column; }
   .dimensionTabs { width: 100%; overflow-x: auto; }
 }
+
+@media (min-width: 1000px) {
+  .body[data-sparse="true"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .body[data-sparse="true"] .rankPane { border-right: 0; border-bottom: 1px solid var(--flowlet-color-border); }
+  .body[data-sparse="true"] .rankRow { min-height: 44px; }
+}

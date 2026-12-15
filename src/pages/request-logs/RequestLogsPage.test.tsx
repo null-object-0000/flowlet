@@ -35,7 +35,7 @@ vi.mock("../../features/request-logs/useRequestLogs", () => ({
   useRequestLogActions: () => ({ cleanup: { mutateAsync: mocks.cleanup, isPending: false } }),
 }));
 
-import { RequestLogsPage } from "./RequestLogsPage";
+import { RequestLogsPage, linkedFilter } from "./RequestLogsPage";
 
 /** `flowlet-pro` 是已移除的旧聚合对外模型名，保留为历史日志样例：
  *  历史日志中的原值必须按原样展示，不做名字映射。 */
@@ -378,4 +378,11 @@ it("keeps the original page order and active tab while stepping through requests
   expect(screen.getByRole("button", { name: "下一条请求" })).toBeDisabled();
   await user.keyboard("{ArrowUp}");
   expect(mocks.useDetail).toHaveBeenLastCalledWith(row.request_id);
+});
+
+it("links model aliases by canonical identity and limits cost drill-down to the selected range", () => {
+  expect(linkedFilter("?model=deepseek-v4.1-flash")).toMatchObject({ model: "deepseek-v4.1-flash", modelKind: "canonical", timeRange: "all" });
+  const range = { startAt: "2026-12-01T00:00:00.000Z", endAt: "2026-12-02T00:00:00.000Z" };
+  expect(linkedFilter(new URLSearchParams(range).toString())).toMatchObject({ ...range, timeRange: "all" });
+  expect(linkedFilter("?startAt=bad&endAt=bad").startAt).toBe("");
 });

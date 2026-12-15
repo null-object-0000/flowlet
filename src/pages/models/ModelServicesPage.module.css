@@ -123,3 +123,9 @@
 .syncEmpty { min-height: 80px; display: grid; place-items: center; color: var(--flowlet-color-text-tertiary); text-align: center; }
 .syncFooter { display: flex; justify-content: flex-end; gap: 8px; }
 @media (max-width: 920px) { .workspace { grid-template-columns: 1fr; overflow: auto; } .detailCard { min-height: 360px; } }
+
+.routeSummary { margin-bottom: 12px; display: grid; gap: 4px; }
+.routeSummary button { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; background: var(--flowlet-color-surface-muted); border: 0; border-radius: var(--flowlet-radius-control); color: inherit; cursor: pointer; }
+.routeSummary button:hover { background: var(--flowlet-color-primary-soft); }
+.routeSummary :is(strong, span) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.routeSummary span { color: var(--flowlet-color-text-secondary); font-size: var(--flowlet-font-size-caption); }

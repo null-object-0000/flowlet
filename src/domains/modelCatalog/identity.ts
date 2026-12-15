@@ -126,3 +126,37 @@ export function modelSupportsProtocol(
   if (!modelIdentityFor(modelId)) return true;
   return allowedProtocolsForModel(modelId).includes(protocol);
 }
+
+// Install only a complete Host-validated catalog. Keep references held by
+// channel and model modules stable when replacing the bundled fallback.
+export function installHostCatalog(next: ModelIdentityCatalog) {
+  if (next?.schemaVersion !== 1 || !Array.isArray(next.models) || !next.models.length) throw new Error("Invalid model catalog");
+  const models = next.models.map(m => ({ ...m, aliases: m.aliases ?? [] }));
+  const byId = new Map<string, ModelIdentity>();
+  const aliases = new Map<string, string>();
+  const channels: Record<string, string[]> = Object.create(null);
+  for (const m of models) {
+    const id = m.id.trim().toLowerCase();
+    if (!id || byId.has(id) || aliases.has(id) || !Array.isArray(m.aliases) ||
+        !Object.prototype.hasOwnProperty.call(MODEL_KIND_PROTOCOLS, m.kind ?? "chat") || !m.ownerChannelId) throw new Error("Invalid model identity");
+    byId.set(id, m);
+    if ((m.kind ?? "chat") === "chat") (channels[m.ownerChannelId] ??= []).push(m.id);
+    for (const alias of m.aliases) {
+      const key = alias.trim().toLowerCase();
+      if (!key || byId.has(key) || aliases.has(key)) throw new Error("Invalid model alias");
+      aliases.set(key, id);
+    }
+  }
+  catalog.models.splice(0, catalog.models.length, ...models);
+  FLOWLET_SUPPORTED_MODELS.splice(0, FLOWLET_SUPPORTED_MODELS.length, ...models.map(m => m.id));
+  MODEL_BY_KEY.clear();
+  ALIAS_TARGET_BY_KEY.clear();
+  for (const key of Object.keys(MODEL_ALIASES)) delete MODEL_ALIASES[key];
+  for (const key of Object.keys(DEFAULT_EXPOSED_MODELS_BY_CHANNEL)) delete DEFAULT_EXPOSED_MODELS_BY_CHANNEL[key];
+  for (const [id, model] of byId) MODEL_BY_KEY.set(id, model);
+  for (const [key, id] of aliases) {
+    ALIAS_TARGET_BY_KEY.set(key,id);
+    Object.defineProperty(MODEL_ALIASES, key, { value: byId.get(id)!.id, configurable: true, enumerable: true });
+  }
+  for (const [key, value] of Object.entries(channels)) Object.defineProperty(DEFAULT_EXPOSED_MODELS_BY_CHANNEL, key, { value, configurable: true, enumerable: true });
+}

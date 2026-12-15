@@ -2243,6 +2243,41 @@ describe("环境前缀 / 多实例", () => {
 
 // ─── 通用 AK/SK provider（两段式 SecretId + SecretKey，不做连通性校验） ──────────
 
+it("手动校验通用 Bearer 时只探测配置的实例路径", async () => {
+  const requests: { path: string | undefined; authorization: string | undefined }[] = [];
+  const server = createHttpServer((request, response) => {
+    requests.push({ path: request.url, authorization: request.headers.authorization });
+    response.writeHead(request.url === "/files" && request.headers.authorization === "Bearer test-token" ? 200 : 401);
+    response.end();
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const storage = new FakeCredentialStorage();
+    const ctx = makeCtx(storage);
+    const credential = await save(ctx, {
+      provider: "http-bearer",
+      name: "Files API",
+      baseUrl: `http://127.0.0.1:${address.port}/files`,
+      token: "test-token",
+    }, false);
+    requests.length = 0;
+    const check = await testCredential(ctx, credential.id, false);
+    assert.equal(check.ok, true);
+    assert.deepEqual(requests, [
+      { path: "/files", authorization: "Bearer test-token" },
+      { path: "/files", authorization: undefined },
+    ]);
+    assert.equal(list(ctx)[0]?.lastError, null);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 describe("通用 AK/SK 凭据", () => {
   it("元数据：provider 在 registry 之后、supported、默认前缀 GENERIC", () => {
     assert.deepEqual(

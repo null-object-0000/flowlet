@@ -20,8 +20,8 @@ export const modelCommands = {
   listRouteCandidates: (): Promise<RouteCandidate[]> =>
     invokeCommand<RouteCandidate[]>("list_route_candidates").catch(toAppErr("routes_list_failed")),
 
-  saveRouteCandidates: (routes: RouteCandidate[]): Promise<void> =>
-    invokeCommand<void>("save_route_candidates", { routes }).catch(toAppErr("routes_save_failed")),
+  saveRouteCandidates: (routes: RouteCandidate[], expected?: RouteCandidate[]): Promise<void> =>
+    invokeCommand<void>("save_route_candidates", { routes, ...(expected && { expected }) }).catch(toAppErr("routes_save_failed")),
 
   readExposureMode: (): Promise<ModelExposureMode> =>
     invokeCommand<string>("read_app_meta", { key: "model_exposure_mode" })

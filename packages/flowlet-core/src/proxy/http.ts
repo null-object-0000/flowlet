@@ -294,7 +294,9 @@ export function identifyClient(
   return null;
 }
 
-const REDACTED_HEADERS = new Set(["authorization", "x-api-key", "cookie", "set-cookie", "x-auth-token"]);
+// Authentication material never belongs in a capture, including on upgraded hosts.
+const AUTH_HEADERS = ["authorization", "proxy-authorization", "x-api-key", "api-key", "x-auth-token", "x-goog-api-key", "cookie", "set-cookie"];
+const PRIVATE_HEADERS = ["x-forwarded-for", "x-real-ip", "forwarded", "referer"];
 
 /** HeaderMap → JSON 对象（快照时写日志；按配置脱敏）。 */
 export function sanitizeHeaders(headers: HeaderMapLike, redact: string[]): JsonRow {
@@ -314,7 +316,7 @@ export function sanitizeHeaders(headers: HeaderMapLike, redact: string[]): JsonR
 }
 
 export function redactedHeaderKeys(redact: boolean): string[] {
-  return redact ? [...REDACTED_HEADERS] : [];
+  return redact ? [...AUTH_HEADERS, ...PRIVATE_HEADERS] : [...AUTH_HEADERS];
 }
 
 // ─── Model name extraction / rewriting ─────────────────────────────────────
@@ -332,31 +334,30 @@ export function extractModel(body: Buffer, _protocol: Protocol): string | null {
   return stripLongContextSuffix(model);
 }
 
-/**
- * 把请求体里的 `model` 改成上游模型名。
- * 优先文本替换（保留原始字节与键序），失败再整体重序列化（键按字典序，贴近 serde）。
- * 无法解析或没有 model 时原样返回。
- */
+/** Only replace the root model string. Preserve nested objects, large numbers,
+ * whitespace and escaping. JSON.parse uses the last occurrence of duplicate keys. */
 export function rewriteModel(body: Buffer, upstreamModel: string, _protocol: Protocol): Buffer {
   const value = parseJson(body);
-  if (!isRecord(value) || typeof value.model !== "string") return body;
-  const originalModel = value.model;
-  value.model = upstreamModel;
-
+  if (!isRecord(value) || typeof value.model !== "string" || value.model === upstreamModel) return body;
   const text = body.toString("utf8");
-  for (const [search, replacement] of [
-    [`"model":"${originalModel}"`, `"model":"${upstreamModel}"`],
-    [`"model": "${originalModel}"`, `"model": "${upstreamModel}"`],
-  ]) {
-    const position = text.indexOf(search);
-    if (position >= 0) {
-      return Buffer.from(
-        text.slice(0, position) + replacement + text.slice(position + search.length),
-        "utf8",
-      );
+  let depth = 0;
+  let start = -1;
+  let end = -1;
+  const tokens = /"(?:[^"\\]|\\.)*"|[{}\[\]]/g;
+  for (let match; (match = tokens.exec(text));) {
+    const token = match[0];
+    if (token === "{" || token === "[") depth++;
+    else if (token === "}" || token === "]") depth--;
+    else if (depth === 1 && JSON.parse(token) === "model") {
+      const field = /\s*:\s*("(?:[^"\\]|\\.)*")/y;
+      field.lastIndex = tokens.lastIndex;
+      const result = field.exec(text);
+      if (!result) continue;
+      end = tokens.lastIndex = field.lastIndex;
+      start = end - result[1]!.length;
     }
   }
-  return Buffer.from(stringifySorted(value), "utf8");
+  return start < 0 ? body : Buffer.from(text.slice(0, start) + JSON.stringify(upstreamModel) + text.slice(end));
 }
 
 /**

@@ -58,3 +58,8 @@
   .nav a { flex: none; min-height: 44px; white-space: nowrap; }
   .footer { padding: 0; border: 0; }
 }
+
+.brandCopy h5 { font-size: 21px; letter-spacing: -.035em; }
+.navLabel { letter-spacing: .08em; font-weight: 500; }
+.navGroup { display: grid; gap: 2px; }
+@media (max-width: 760px) { .navGroup { display: contents; } }

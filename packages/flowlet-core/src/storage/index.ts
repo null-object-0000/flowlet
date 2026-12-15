@@ -1,3 +1,5 @@
+import { privacyBatch } from "./privacy.ts";
+import { activity } from "./activity.ts";
 // SQLite storage layer. Owner: node-storage.
 //
 // Contract: docs/archive/tauri-migration/node-host.md §5. All SQL stays byte-compatible with
@@ -294,8 +296,8 @@ export class SqliteStorage {
   }
 
   /** 返回规范化后的账号列表（Node Host save_channel_accounts 之后由 web 回读）。 */
-  saveChannelAccounts(accounts: JsonRow[]): JsonRow[] {
-    saveChannelAccounts(this.#db, accounts);
+  saveChannelAccounts(accounts: JsonRow[], routes?: JsonRow[]): JsonRow[] {
+    saveChannelAccounts(this.#db, accounts, routes);
     return this.listChannelAccounts();
   }
 
@@ -374,6 +376,14 @@ export class SqliteStorage {
   }
 
   // ─── request logs / usage ---------------------------------------------------
+
+  privacyBatch(cursor: number, confirm: string | null): JsonRow {
+    return privacyBatch(this.#db, this.#captureStore, cursor, confirm);
+  }
+
+  activity(scope: string): JsonRow[] {
+    return activity(this.#db, scope);
+  }
 
   listRequestLogsPage(filter: JsonRow): JsonRow {
     return listRequestLogsPage(this.#db, filter);

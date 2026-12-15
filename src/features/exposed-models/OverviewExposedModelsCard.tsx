@@ -1,4 +1,4 @@
-import { Tag, Typography } from "@douyinfe/semi-ui-19";
+import { Typography } from "@douyinfe/semi-ui-19";
 import type { ChannelAccount } from "../../domains/account/types";
 import type { ChannelPreset } from "../../domains/channel/types";
 import type { RouteCandidate } from "../../domains/model/types";
@@ -37,16 +37,16 @@ export function OverviewExposedModelsCard({ routes, accounts, channels, onManage
               key={model.publicModel}
               logo={<ChannelBrandLogo channelId={model.channelId ?? "flowlet"} name={model.channelName ?? model.publicModel} />}
               title={<span className={styles.nameLine}>
-                  <Text strong>{model.publicModel}</Text>
+                  <Text strong title={model.publicModel}>{model.publicModel}</Text>
                   {model.channelName ? <Text className={styles.tier} size="small">{model.channelName}</Text> : null}
                 </span>}
-              subtitle={<span className={styles.metaLine}>{t("{availableModels} / {totalModels} 个模型可用 · {availableAccounts} / {totalAccounts} 个账号可用", {
+              subtitle={<span className={styles.metaLine}>{t("{availableModels} / {totalModels} 个上游版本 · {availableAccounts} / {totalAccounts} 个账号", {
                 availableModels: model.availableModelCount,
                 totalModels: model.candidateModelCount,
                 availableAccounts: model.availableAccountCount,
                 totalAccounts: model.candidateAccountCount,
               })}</span>}
-              trailing={<Tag color={status.color}>{t(status.label)}</Tag>}
+              trailing={<span className={styles.status} data-tone={status.color}>{t(status.label)}</span>}
               onClick={() => onOpenModel(model.publicModel)}
               ariaLabel={t("查看 {model} 模型详情", { model: model.publicModel })}
             />
@@ -62,7 +62,8 @@ export function OverviewExposedModelsCard({ routes, accounts, channels, onManage
 }
 
 function exposedModelStatus(model: OverviewExposedModel): { label: string; color: "green" | "orange" | "grey" } {
-  if (model.availableAccountCount === 0) return { label: "不可用", color: "grey" };
-  if (model.availableAccountCount < model.candidateAccountCount) return { label: "部分可用", color: "orange" };
+  if (!model.enabled) return { label: "已停用", color: "grey" };
+  if (model.availableAccountCount === 0) return { label: "无可用账号", color: "orange" };
+  if (model.availableAccountCount < model.candidateAccountCount || model.availableModelCount < model.candidateModelCount) return { label: "部分可用", color: "orange" };
   return { label: "可用", color: "green" };
 }

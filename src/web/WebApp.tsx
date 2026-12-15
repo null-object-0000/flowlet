@@ -1,3 +1,6 @@
+import { HostCatalog } from "../domains/modelCatalog/HostCatalog";
+import { editAccountFromHash } from "../features/channel-accounts/AccountActionOverlay";
+import { usePageScroll } from "../shared/ui/usePageMemory";
 import { PersonalAccessPanel } from "./PersonalAccessPanel";
 import { SecurityAuditPanel } from "./SecurityAuditPanel";
 import { UsersPanel } from "./UsersPanel";
@@ -21,7 +24,7 @@ import {
   Navigate,
   Route,
   Routes,
-  useNavigate,
+  useNavigate, useLocation,
 } from "react-router-dom";
 import {
   DesktopAppFrameView,
@@ -121,6 +124,7 @@ function identityLabel(identity?: WebIdentity | null) {
 }
 
 function WebSession() {
+  const locationKey = useLocation().key;
   const qc = useQueryClient();
   const [authConfig, setAuthConfig] = useState<WebAuthConfig | null>(null);
   const [session, setSession] = useState<WebSessionState | null>(null);
@@ -294,7 +298,7 @@ function WebSession() {
   return (
     <>
     {isDesktopClient ? <WindowControls /> : null}
-    <div className={styles.webShell}><DesktopAppFrameView
+    <div className={styles.webShell} data-desktop={isDesktopClient}><DesktopAppFrameView
       sidebar={
         <Sidebar
           availableRoutes={[
@@ -310,7 +314,7 @@ function WebSession() {
         />
       }
     >
-      <Routes>
+      <HostCatalog><Routes key={locationKey}>
         <Route index element={<WebAccounts />} />
         <Route path="overview" element={<Navigate to="/" replace />} />
         <Route path="accounts" element={<Navigate to="/" replace />} />
@@ -353,7 +357,7 @@ function WebSession() {
           }
         />
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      </Routes></HostCatalog>
     </DesktopAppFrameView></div>
     </>
   );
@@ -523,6 +527,7 @@ function WebSettings({
 }
 
 function WebAccounts() {
+  usePageScroll();
   const accountsQuery = useAccounts();
   const presetsQuery = useChannelPresets();
   const accounts = accountsQuery.data ?? [];
@@ -530,7 +535,7 @@ function WebAccounts() {
   // headless / Docker Host 由服务端每 5 分钟同步官方余额，页面按分钟拉取最新快照。
   const snapshotsQuery = useLatestBalanceSnapshots(accounts.length > 0, 60_000);
   const actions = useAccountActions(presets);
-  const [request, setRequest] = useState<AccountActionRequest | null>(null);
+  const [request, setRequest] = useState<AccountActionRequest | null>(() => editAccountFromHash());
   const navigate = useNavigate();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [restarting, setRestarting] = useState(false);
@@ -578,6 +583,11 @@ function WebAccounts() {
   // 远程未配置对外入口（FLOWLET_PUBLIC_PROXY_URL 为空）时，回退到“远程主机 + 默认代理端口”，
   // 不要回退成本机网关地址（那是客户端自己的 origin，用户复制出去连不上）。
   const baseUrl = pickedBaseUrl !== "" ? pickedBaseUrl : remoteProxyOrigin;
+  const endpoints = [
+    { name: "OpenAI", path: "/v1" },
+    { name: "Anthropic", path: "/anthropic" },
+    { name: "Responses API", path: "/v1/responses" },
+  ];
   const failure =
     accountsQuery.error ||
     presetsQuery.error ||
@@ -628,7 +638,7 @@ function WebAccounts() {
             todayUsage={today.data ?? null}
             onOpenUsage={() => navigate("/usage")}
             onOpenDetails={() => setDetailsOpen(true)}
-            showConnectionTest={false}
+            showConnectionTest
             proxyScope={isDesktopClient ? "remote" : "local"}
           />
         </>
@@ -643,14 +653,15 @@ function WebAccounts() {
             snapshots={snapshotsQuery.data ?? []}
             busy={actions.saveAll.isPending}
             onCreate={(channelId) => setRequest({ kind: "create", channelId })}
+            onModels={(id) => navigate(`/models?account=${encodeURIComponent(id)}`)}
             onEdit={(accountId) => setRequest({ kind: "edit", accountId })}
             onDelete={(accountId) => setRequest({ kind: "delete", accountId })}
             onToggle={(id, enabled) => {
-              void actions.saveAll
+              return actions.saveAll
                 .mutateAsync(
                   accounts.map((a) => (a.id === id ? { ...a, enabled } : a)),
                 )
-                .catch(report);
+                .then(() => undefined).catch(error => { report(error); });
             }}
           />
         }
@@ -666,9 +677,18 @@ function WebAccounts() {
           />
         }
         agents={
-          <OverviewModuleCard title="AI Agent 接入">
-            <p>从客户端填写对应协议的 Base URL 和客户端 Token。</p>
-            <Button onClick={() => setDetailsOpen(true)}>接入详情</Button>
+          <OverviewModuleCard title="AI Agent 接入" action="接入详情" onAction={() => setDetailsOpen(true)}>
+            <div className={styles.endpoints}>
+              {endpoints.map(({ name, path }) => (
+                <div key={path} className={styles.endpoint}>
+                  <strong>{name}</strong>
+                  <Typography.Text copyable={{ content: baseUrl + path }}>
+                    <code title={baseUrl + path}>{baseUrl}{path}</code>
+                  </Typography.Text>
+                </div>
+              ))}
+              <small>在客户端填写对应的地址，并将上方的客户端 Token 用作 API Key。</small>
+            </div>
           </OverviewModuleCard>
         }
       />
@@ -677,12 +697,12 @@ function WebAccounts() {
         visible={detailsOpen}
         onCancel={() => setDetailsOpen(false)}
       >
-        <p>OpenAI Base URL</p>
-        <Typography.Text copyable>{baseUrl}/v1</Typography.Text>
-        <p>Anthropic Base URL</p>
-        <Typography.Text copyable>{baseUrl}/anthropic</Typography.Text>
-        <p>Responses API</p>
-        <Typography.Text copyable>{baseUrl}/v1/responses</Typography.Text>
+        {endpoints.map(({ name, path }) => (
+          <div key={path}>
+            <p>{name} {name !== "Responses API" && "Base URL"}</p>
+            <Typography.Text copyable>{baseUrl + path}</Typography.Text>
+          </div>
+        ))}
         <p>
           <Button loading={restarting} onClick={() => void startOrRestart()}>
             {running ? "重启服务" : "启动服务"}

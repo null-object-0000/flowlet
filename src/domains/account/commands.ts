@@ -18,8 +18,8 @@ export const accountCommands = {
   /** Persist the full account list. Returns the normalized list (credential
    *  status reset on API-key change) — the caller MUST use this as the new
    *  source of truth instead of its input draft. */
-  saveAll: (accounts: ChannelAccount[]): Promise<ChannelAccount[]> =>
-    invokeCommand<ChannelAccount[]>("save_channel_accounts", { accounts }).catch(
+  saveAll: (accounts: ChannelAccount[], expected?: ChannelAccount[]): Promise<ChannelAccount[]> =>
+    invokeCommand<ChannelAccount[]>("save_channel_accounts", { accounts, ...(expected && { expected }) }).catch(
       toAppErr("account_save_failed"),
     ),
 

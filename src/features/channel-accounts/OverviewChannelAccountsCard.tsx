@@ -40,16 +40,18 @@ type Props = {
   antigravityError?: boolean;
   onOpenAntigravity?: (accountId: string | null) => void;
   onCreate: (channelId: string) => void;
+  onModels?: (accountId: string) => void;
   onEdit: (accountId: string) => void;
-  onToggle?: (accountId: string, enabled: boolean) => void;
+  onToggle?: (accountId: string, enabled: boolean) => void | Promise<void>;
   onDelete?: (accountId: string) => void;
   onOpenCodexAgent?: (accountId: string) => void;
   busy?: boolean;
   desktopCapabilities?: boolean;
 };
 
-export function OverviewChannelAccountsCard({ accounts, channels, snapshots, codexAccounts, antigravityAccounts = [], antigravityError = false, onOpenAntigravity, onCreate, onEdit, onToggle = () => undefined, onDelete = () => undefined, onOpenCodexAgent, busy = false, desktopCapabilities = true }: Props) {
+export function OverviewChannelAccountsCard({ accounts, channels, snapshots, codexAccounts, antigravityAccounts = [], antigravityError = false, onOpenAntigravity, onCreate, onEdit, onModels, onToggle = () => undefined, onDelete = () => undefined, onOpenCodexAgent, busy = false, desktopCapabilities = true }: Props) {
   const { language, t } = useAppPreferences();
+  const [pendingAccount, setPendingAccount] = useState<string | null>(null);
   const [showDisabledAccounts, setShowDisabledAccounts] = useState(false);
   const customScrapeChannelsQuery = useQuery({
     queryKey: queryKeys.channel.customScrapeChannels(),
@@ -153,18 +155,23 @@ export function OverviewChannelAccountsCard({ accounts, channels, snapshots, cod
                 {hasSecondary && <span className={styles.resourceSecondary} title={resourceParts.secondary}>{resourceParts.secondary}</span>}
               </span>}
               onClick={() => isCodex ? onOpenCodexAgent?.(codexReport?.account_id ?? "") : onEdit(account.id)}
-              trailing={status.label ? <Tag color={status.color}>{status.label}</Tag> : null}
+              trailing={status.color === "green" ? status.label : <Tag color={status.color}>{status.label}</Tag>}
               actions={!isCodex ? (
                 <Dropdown
                   trigger="click"
                   position="bottomRight"
                   render={(
                     <Dropdown.Menu>
+                      {onModels && <Dropdown.Item onClick={() => onModels(account.id)}>{t("查看账号模型")}</Dropdown.Item>}
                       <Dropdown.Item icon={<IconEdit />} onClick={() => onEdit(account.id)}>{t("编辑账号")}</Dropdown.Item>
                       <Dropdown.Item
                         disabled={busy}
                         icon={account.enabled ? <IconStop /> : <IconPlay />}
-                        onClick={() => onToggle(account.id, !account.enabled)}
+                        onClick={async () => {
+                          setPendingAccount(account.id);
+                          try { await onToggle(account.id, !account.enabled); }
+                          finally { setPendingAccount(null); }
+                        }}
                       >
                         {t(account.enabled ? "停用账号" : "启用账号")}
                       </Dropdown.Item>
@@ -174,6 +181,7 @@ export function OverviewChannelAccountsCard({ accounts, channels, snapshots, cod
                   )}
                 >
                   <Button
+                    loading={pendingAccount === account.id}
                     icon={<IconMore />}
                     theme="borderless"
                     aria-label={t("账号操作：{name}", { name: accountName })}
@@ -207,7 +215,7 @@ export function OverviewChannelAccountsCard({ accounts, channels, snapshots, cod
                 onClick={() => onCreate(channel.id)}
               >
                 <ChannelBrandLogo channelId={channel.id} name={channel.name} />
-                <span><strong>{channel.name}</strong><small>{t("添加账号")}</small></span>
+                <strong>{channel.name}</strong>
                 <IconPlus aria-hidden="true" />
               </button>
             ))}

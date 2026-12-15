@@ -1,3 +1,6 @@
+import { LiveVerification } from "./LiveVerification";
+import { canonicalModelKey } from "../../domains/modelCatalog/identity";
+import { proxyCommands } from "../../domains/proxy/commands";
 import { useEffect, useMemo, useState } from "react";
 import { Button, Collapsible, Select, SideSheet, Switch, Tabs, Tag, Typography } from "@douyinfe/semi-ui-19";
 import { IconChevronDown, IconCopy, IconRefresh } from "@douyinfe/semi-icons";
@@ -92,6 +95,24 @@ export function AgentAccessSideSheet({
   const meta = agentPlugin(agent);
   const adapter = agentAccessAdapter(meta.globalConfigAdapterId);
   const name = meta.name;
+  const [checking, setChecking] = useState(false);
+  const [verification, setVerification] = useState("");
+  useEffect(() => { setVerification(""); }, [agent, visible, globalConfig, globalConfigBusy]);
+  const verify = async () => {
+    setChecking(true);
+    setVerification("");
+    try {
+      const ids = await proxyCommands.probe(meta.endpointSuffix === "/anthropic" ? "anthropic" : "openai");
+      const configured = globalConfig?.primary_model;
+      const matched = configured && modelSelectors.some(selector => selector.id === "primary" &&
+        selector.options.some(option => canonicalModelKey(option.value) === canonicalModelKey(configured)));
+      const state = globalConfig?.state !== "flowlet" ? t("当前配置尚未接入 Flowlet。")
+        : !configured ? t("没有读到默认模型。") : matched ? t("默认模型已开放。") : t("默认模型未开放，请重新选择。");
+      setVerification(state + " " + t("代理鉴权通过，模型列表返回 {count} 项。未执行推理。", { count: ids.length }));
+    } catch {
+      setVerification(t("未能读取模型列表，请检查代理状态和客户端 Token。"));
+    } finally { setChecking(false); }
+  };
   const endpoint = `${baseUrl}${meta.endpointSuffix}`;
   const token = clientToken || "<Client Token>";
   const displayedToken = clientToken ? MASKED_TOKEN : token;
@@ -199,106 +220,6 @@ export function AgentAccessSideSheet({
         <section className={styles.section}>
             <div className={styles.sectionHeader}>
               <div>
-                <Title heading={5}>{t("本机环境")}</Title>
-                <Text type="tertiary" size="small">
-                  {t(meta.environmentDescription)}
-                </Text>
-              </div>
-              <Button
-                icon={<IconRefresh spin={environmentLoading} />}
-                loading={environmentLoading}
-                theme="light"
-                onClick={onRefreshEnvironment}
-              >
-                {t("重新检测")}
-              </Button>
-            </div>
-
-            {environmentError ? <Text className={styles.environmentMessage} type="danger">{t("检测失败：{message}", { message: environmentError })}</Text> : null}
-            {/* 未安装引导：只要当前标签页（CLI/Desktop）没有任何安装就展示，含官网安装入口。
-                不能只用 environment.installed 判断——Codex 探测到 ChatGPT Desktop 时整体
-                installed 为 true，但 CLI 标签页仍可能没有 CLI，必须照常给出安装引导。 */}
-            {!environmentError && !environmentLoading && !surfaceInstallations?.length ? (
-              <div className={styles.installGuide}>
-                <Text type="tertiary" size="small">
-                  {environment?.installed
-                    ? t("未检测到 {surface} 安装。", { surface: t(surface === "desktop" ? "Desktop" : surface === "web" ? "Web" : "CLI") })
-                    : t(meta.notInstalledText)}
-                </Text>
-                <a className={styles.officialLink} href={meta.officialUrl} target="_blank" rel="noreferrer">
-                  {t("前往官网安装")}
-                </a>
-              </div>
-            ) : null}
-            {/* npm 包版本只在对应的 CLI / Web 标签页展示，Desktop 不参与。 */}
-            {!environmentError && !environmentLoading && environment?.installed && surface === packageSurface && packageInstalled ? (
-              <div className={styles.versionBlock}>
-                {newer ? (
-                  <div className={styles.updateNotice}>
-                    <span>
-                      {t("检测到新版本：{installed} → {latest}", {
-                        installed: installedVersion || "-",
-                        latest: latestVersion || "-",
-                      })}
-                    </span>
-                    <a className={styles.officialLink} href={meta.updateUrl} target="_blank" rel="noreferrer">
-                      {t("前往官网查看更新说明")}
-                    </a>
-                  </div>
-                ) : latestVersionError ? (
-                  <div className={styles.versionErrorRow}>
-                    <Text className={styles.versionMuted} type="tertiary" size="small">
-                      {t("版本检查失败：{message}", { message: latestVersionError })}
-                    </Text>
-                    <Button size="small" theme="borderless" onClick={onRefreshLatestVersion}>
-                      {t("重新检查")}
-                    </Button>
-                  </div>
-                ) : latestVersion && !latestVersionLoading ? (
-                  <Text className={styles.versionMuted} type="tertiary" size="small">
-                    {t("已是最新版本")}
-                  </Text>
-                ) : null}
-              </div>
-            ) : null}
-            {surface === "web" && environment?.runtime_running != null && surfaceInstallations?.length ? (
-              <AgentRuntimeControl
-                environment={environment}
-                busy={runtimeBusy}
-                error={runtimeError}
-                onStart={onStartRuntime}
-                onStop={onStopRuntime}
-              />
-            ) : null}
-            {surfaceInstallations?.map((installation, index) => {
-              const duplicateSurface = surfaceInstallations
-                .slice(0, index)
-                .some((candidate) => (candidate.surface || "cli") === (installation.surface || "cli"));
-              return (
-              <div className={styles.installation} key={installation.executable_path}>
-                <div className={styles.installationHeader}>
-                  <strong>{installationTitle(adapter.installationName(installation.surface), installation.version, t)}</strong>
-                  <span className={styles.installationTags}>
-                    {environment?.primary?.executable_path === installation.executable_path && installation.surface !== "desktop" && !installation.error ? <Tag color="blue">{t("当前使用")}</Tag> : null}
-                    <Tag>{installMethodLabel(installation.install_method, t)}</Tag>
-                    {duplicateSurface ? <Tag color="orange">{t("额外安装")}</Tag> : null}
-                  </span>
-                </div>
-                <InstallationPathRow
-                  surface={installation.surface ?? "cli"}
-                  executablePath={installation.executable_path}
-                  installDir={installation.install_dir}
-                  onCopy={onCopy}
-                />
-                {installation.error ? <Text className={styles.installationError} type="warning">{installation.error}</Text> : null}
-              </div>
-              );
-            })}
-        </section>
-
-        <section className={styles.section}>
-            <div className={styles.sectionHeader}>
-              <div>
                 <Title heading={5}>{t("全局配置")}</Title>
                 <Text type="tertiary" size="small">
                   {t(meta.globalConfigDescription)}
@@ -326,6 +247,13 @@ export function AgentAccessSideSheet({
                   value={globalConfig.settings_path}
                   onCopy={() => onCopy(globalConfig.settings_path, t("{label} 已复制", { label: t("配置文件") }))}
                 />
+                <div className={styles.verify}>
+                  <Button size="small" loading={checking} onClick={() => void verify()}>{t("验证代理接入")}</Button>
+                  {visible && !globalConfigBusy && globalConfig.state === "flowlet" && globalConfig.primary_model && meta.sessionTypes.length > 0 &&
+                    <LiveVerification key={agent + globalConfig.primary_model} clients={meta.sessionTypes.map(s => s.clientId)} model={globalConfig.primary_model} />}
+                  {meta.sessionTypes.map(session => <a key={session.id} href={`#/sessions?agent=${encodeURIComponent(session.id)}`}>{t("最近会话")} {meta.sessionTypes.length > 1 ? session.name : ""}</a>)}
+                  <span role="status">{globalConfigBusy ? t("正在更新配置…") : verification}</span>
+                </div>
                 {meta.showsCredentialsFile && globalConfig.credentials_path ? (
                   <ConfigRow
                     label={t("凭据文件")}
@@ -335,6 +263,9 @@ export function AgentAccessSideSheet({
                 ) : null}
                 {globalConfig.base_url ? <StatusRow label="Base URL" value={globalConfig.base_url} /> : null}
                 <StatusRow label="Client Token" value={t(globalConfig.auth_token_configured ? "已配置（内容已隐藏）" : "未配置")} />
+                {modelSelectors.length > 0 && hasAvailableModels && (
+                  <small className={styles.writeHint}>{t("切换模型会立即写入全局配置。")}</small>
+                )}
                 {modelSelectors.map((selector) => (
                   <ModelSelectorRow
                     key={selector.id}
@@ -394,7 +325,108 @@ export function AgentAccessSideSheet({
         </section>
 
         <section className={styles.section}>
-          <Title heading={5}>{t("手动配置")}</Title>
+            <div className={styles.sectionHeader}>
+              <div>
+                <Title heading={5}>{t("本机环境")}</Title>
+                <Text type="tertiary" size="small">
+                  {t(meta.environmentDescription)}
+                </Text>
+              </div>
+              <Button
+                icon={<IconRefresh spin={environmentLoading} />}
+                loading={environmentLoading}
+                theme="light"
+                onClick={onRefreshEnvironment}
+              >
+                {t("重新检测")}
+              </Button>
+            </div>
+
+            {environmentError ? <Text className={styles.environmentMessage} type="danger">{t("检测失败：{message}", { message: environmentError })}</Text> : null}
+            {/* 未安装引导：只要当前标签页（CLI/Desktop）没有任何安装就展示，含官网安装入口。
+                不能只用 environment.installed 判断——Codex 探测到 ChatGPT Desktop 时整体
+                installed 为 true，但 CLI 标签页仍可能没有 CLI，必须照常给出安装引导。 */}
+            {!environmentError && !environmentLoading && !surfaceInstallations?.length ? (
+              <div className={styles.installGuide}>
+                <Text type="tertiary" size="small">
+                  {environment?.installed
+                    ? t("未检测到 {surface} 安装。", { surface: t(surface === "desktop" ? "Desktop" : surface === "web" ? "Web" : "CLI") })
+                    : t(meta.notInstalledText)}
+                </Text>
+                <a className={styles.officialLink} href={meta.officialUrl} target="_blank" rel="noreferrer">
+                  {t("前往官网安装")}
+                </a>
+              </div>
+            ) : null}
+            {/* npm 包版本只在对应的 CLI / Web 标签页展示，Desktop 不参与。 */}
+            {!environmentError && !environmentLoading && environment?.installed && surface === packageSurface && packageInstalled ? (
+              <div className={styles.versionBlock}>
+                {newer ? (
+                  <div className={styles.updateNotice}>
+                    <span>
+                      {t("检测到新版本：{installed} → {latest}", {
+                        installed: installedVersion || "-",
+                        latest: latestVersion || "-",
+                      })}
+                    </span>
+                    <a className={styles.officialLink} href={meta.updateUrl} target="_blank" rel="noreferrer">
+                      {t("前往官网查看更新说明")}
+                    </a>
+                  </div>
+                ) : latestVersionError ? (
+                  <div className={styles.versionErrorRow}>
+                    <details className={styles.versionMuted}>
+                      <summary>{t("暂时无法检查最新版本")}</summary>
+                      {latestVersionError}
+                    </details>
+                    <Button size="small" theme="borderless" onClick={onRefreshLatestVersion}>
+                      {t("重新检查")}
+                    </Button>
+                  </div>
+                ) : latestVersion && !latestVersionLoading ? (
+                  <Text className={styles.versionMuted} type="tertiary" size="small">
+                    {t("已是最新版本")}
+                  </Text>
+                ) : null}
+              </div>
+            ) : null}
+            {surface === "web" && environment?.runtime_running != null && surfaceInstallations?.length ? (
+              <AgentRuntimeControl
+                environment={environment}
+                busy={runtimeBusy}
+                error={runtimeError}
+                onStart={onStartRuntime}
+                onStop={onStopRuntime}
+              />
+            ) : null}
+            {surfaceInstallations?.map((installation, index) => {
+              const duplicateSurface = surfaceInstallations
+                .slice(0, index)
+                .some((candidate) => (candidate.surface || "cli") === (installation.surface || "cli"));
+              return (
+              <div className={styles.installation} key={installation.executable_path}>
+                <div className={styles.installationHeader}>
+                  <strong>{installationTitle(adapter.installationName(installation.surface), installation.version, t)}</strong>
+                  <span className={styles.installationTags}>
+                    {environment?.primary?.executable_path === installation.executable_path && installation.surface !== "desktop" && !installation.error ? <Tag color="blue">{t("当前使用")}</Tag> : null}
+                    <Tag>{installMethodLabel(installation.install_method, t)}</Tag>
+                    {duplicateSurface ? <Tag color="orange">{t("额外安装")}</Tag> : null}
+                  </span>
+                </div>
+                <InstallationPathRow
+                  surface={installation.surface ?? "cli"}
+                  executablePath={installation.executable_path}
+                  installDir={installation.install_dir}
+                  onCopy={onCopy}
+                />
+                {installation.error ? <Text className={styles.installationError} type="warning">{installation.error}</Text> : null}
+              </div>
+              );
+            })}
+        </section>
+
+        <details className={styles.section} open={!meta.supportsManagedConfig}>
+          <summary>{t("手动配置")}</summary>
           <Text type="tertiary" size="small">
             {t(meta.manualDescription)}
           </Text>
@@ -416,7 +448,7 @@ export function AgentAccessSideSheet({
               </div>
             ))}
           </div>
-        </section>
+        </details>
 
         <section className={styles.tip}>
           <Title heading={5}>{t("使用提示")}</Title>

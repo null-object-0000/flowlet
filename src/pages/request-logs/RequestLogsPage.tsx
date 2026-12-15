@@ -1,3 +1,4 @@
+import { usePageMemory, usePageScroll } from "../../shared/ui/usePageMemory";
 import { useEffect, useState } from "react";
 import { Button, Pagination, Toast, Tooltip } from "@douyinfe/semi-ui-19";
 import { IconDelete } from "@douyinfe/semi-icons";
@@ -35,13 +36,16 @@ export function RequestLogsPage() {
   const { language, t } = useAppPreferences();
   const location = useLocation();
   const navigate = useNavigate();
-  const initialSearch = initialSearchFromHash();
-  const [filter, setFilter] = useState<RequestLogFilter>(() => ({ ...DEFAULT_REQUEST_LOG_FILTER, search: initialSearch }));
-  const [searchDraft, setSearchDraft] = useState(initialSearch);
+  usePageScroll();
+  const [filter, setFilter] = usePageMemory<RequestLogFilter>("logFilter", () => linkedFilter(location.search));
+  const [searchDraft, setSearchDraft] = useState(filter.search);
+  const [entry, setEntry] = useState(location.search);
   const refresh = useRefreshControl({ intervalMs: 5_000 });
-  const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
+  // 打开时固定这一页的顺序，实时刷新插入的新请求不会打断连续查看。
+  const [selection, setSelection] = usePageMemory<{ ids: string[]; index: number } | null>("logSelection", null);
+  const selectedRequestId = selection?.ids[selection.index];
   const [clearOpen, setClearOpen] = useState(false);
-  const [clientSelectValue, setClientSelectValue] = useState("__all__");
+  const [clientSelectValue, setClientSelectValue] = useState(filter.clientId || "__all__");
   const { bodyRef, pageSize } = useResponsiveTablePageSize({ rowHeight: 45, initialPageSize: DEFAULT_REQUEST_LOG_FILTER.pageSize });
   const logs = useRequestLogs(filter, refresh.autoRefresh);
   const models = useRequestLogModels();
@@ -73,10 +77,13 @@ export function RequestLogsPage() {
   // history.pushState，不会触发 hashchange），所以这里监听 react-router 的
   // location 对象来同步搜索词。这样同页点击会话 ID 链接也能立即触发筛选。
   useEffect(() => {
-    const search = new URLSearchParams(location.search).get("search") ?? "";
-    setSearchDraft((current) => current === search ? current : search);
-    setFilter((current) => current.search === search ? current : { ...current, search, page: 1 });
-  }, [location]);
+    if (entry === location.search) return;
+    setEntry(location.search);
+    const next = linkedFilter(location.search);
+    setFilter({ ...next, pageSize });
+    setClientSelectValue("__all__");
+    setSearchDraft(next.search);
+  }, [location.search, entry, pageSize]);
 
   useEffect(() => {
     setFilter((current) => current.pageSize === pageSize ? current : {
@@ -102,12 +109,15 @@ export function RequestLogsPage() {
     <main className={styles.page}>
       <PageHeader title={t("请求日志")} subtitle={t("查看代理服务的实时请求、模型路由和 Token 消耗")}>
         <TimeScopeControl>
-          <TimePresetSelect
+          {filter.sessionStatus === "unassigned" && <Button size="small" onClick={() => apply({ sessionStatus: "all" })}>{t("未归属任务")} ×</Button>}
+          {filter.startAt ? <Button size="small" onClick={() => apply({ startAt: "", endAt: "", timeRange: "all" })}>
+            {new Date(filter.startAt).toLocaleString(language)} – {new Date(filter.endAt).toLocaleString(language)} ×
+          </Button> : <TimePresetSelect
             value={filter.timeRange}
             options={TIME_OPTIONS.map((option) => ({ ...option, label: t(option.label) }))}
             onChange={(timeRange) => apply({ timeRange })}
             ariaLabel={t("时间范围")}
-          />
+          />}
         </TimeScopeControl>
         <RefreshControl
           autoRefresh={refresh.autoRefresh}
@@ -195,6 +205,7 @@ export function RequestLogsPage() {
               ] },
               { key: "model", value: filter.model && filter.modelKind ? `${filter.modelKind}:${filter.model}` : "__all__", ariaLabel: t("模型筛选"), loading: models.isLoading, options: [
                 { value: "__all__", label: t("全部模型") },
+                ...(filter.modelKind === "canonical" ? [{ value: `canonical:${filter.model}`, label: filter.model }] : []),
                 ...publicModels.map((model) => ({ value: `public:${model}`, label: model, group: t("对外模型"), internalLabel: `${t("对外模型")} · ${model}` })),
                 ...upstreamModels.map((model) => ({ value: `upstream:${model}`, label: model, group: t("路由模型"), internalLabel: `${t("路由模型")} · ${model}` })),
               ] },
@@ -251,16 +262,24 @@ export function RequestLogsPage() {
             <Pagination total={page?.total ?? 0} currentPage={filter.page} pageSize={filter.pageSize} onPageChange={(pageNumber) => apply({ page: pageNumber })} />
           </>
         )}
-        onOpenRow={setSelectedRequestId}
+        onOpenRow={(id) => {
+          const ids = [...new Set((page?.rows ?? []).map((item) => item.request_id))];
+          const index = ids.indexOf(id);
+          if (index >= 0) setSelection({ ids, index });
+        }}
       />
 
-      {selectedRequestId ? (
+      {selection && selectedRequestId ? (
         <RequestLogDetailSideSheet
-          key={selectedRequestId}
+          navigation={selection.ids.length > 1 ? {
+            index: selection.index,
+            count: selection.ids.length,
+            onChange: (index) => setSelection({ ...selection, index }),
+          } : undefined}
           requestId={selectedRequestId}
-          onClose={() => setSelectedRequestId(null)}
+          onClose={() => setSelection(null)}
           onNavigate={(path) => {
-            setSelectedRequestId(null);
+            if (path.startsWith("/logs")) setSelection(null);
             navigate(path);
           }}
         />
@@ -303,8 +322,20 @@ function toRequestLogRowModels(rows: RequestLogRow[], language: "zh-CN" | "en-US
 
 function formatRate(success?: number, total?: number) { return total ? `${((success ?? 0) / total * 100).toFixed(1)}%` : "—"; }
 
-function initialSearchFromHash() {
-  const queryIndex = window.location.hash.indexOf("?");
-  if (queryIndex < 0) return "";
-  return new URLSearchParams(window.location.hash.slice(queryIndex + 1)).get("search") ?? "";
+export function linkedFilter(search: string): RequestLogFilter {
+  const params = new URLSearchParams(search);
+  const model = params.get("model") ?? "";
+  const startAt = params.get("startAt") ?? "";
+  const endAt = params.get("endAt") ?? "";
+  const exact = Date.parse(startAt) < Date.parse(endAt);
+  return {
+    ...DEFAULT_REQUEST_LOG_FILTER,
+    ...(params.get("session") === "unassigned" && { sessionStatus: "unassigned" as const }),
+    status: params.get("status") === "error" ? "error" : "all",
+    accountId: params.get("account") ?? "", clientId: params.get("client") ?? "",
+    search: params.get("search") ?? "",
+    model, modelKind: model ? "canonical" : "",
+    timeRange: exact || model ? "all" : DEFAULT_REQUEST_LOG_FILTER.timeRange,
+    startAt: exact ? startAt : "", endAt: exact ? endAt : "",
+  };
 }

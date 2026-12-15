@@ -3,6 +3,7 @@
 // 实现入口：`packages/flowlet-core/src/proxy/index.ts` + build_response +
 // capture_timed_stream + record_*。所有日志捕获都发生在"最终上游请求"构造之后，
 // 不使用客户端入站报文（AGENTS.md §9 硬指标）。
+import { type AccountCooldowns, MAX_PREFIX_BYTES, RateLimitProbe } from "./rate-limit.ts";
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Readable, Transform } from "node:stream";
@@ -149,6 +150,7 @@ export interface ProxyDeps {
   upstreamTimeoutSeconds?: number;
   rateLimiter?: RateLimiter;
   rateLimitEnabled?: boolean;
+  cooldowns?: AccountCooldowns;
   roundRobin?: Map<string, number>;
   credentialOverrides?: Map<string, { status: string; lastError: string | null }>;
   activity?: ActivityTrackerLike;
@@ -821,6 +823,14 @@ async function forwardModelRequest(
     });
   }
 
+  // Apply after Files pinning and rule selection: a cooldown cannot widen the route.
+  let retryIn = Infinity;
+  candidates = candidates.filter((candidate) => {
+    const remaining = deps.cooldowns?.remaining(candidate.account_id) ?? 0;
+    if (!remaining) return true;
+    retryIn = Math.min(retryIn, remaining);
+    return false;
+  });
   if (candidates.length === 0) {
     const hasAvailableAccount = accounts.some(
       (account) => account.enabled && account.api_key.trim() !== "",
@@ -838,7 +848,11 @@ async function forwardModelRequest(
     let errorCode: string;
     let errorMessage: string;
     let errorStatus: number;
-    if (protocolUnsupported) {
+    if (Number.isFinite(retryIn)) {
+      errorCode = "rate_limit_exceeded";
+      errorMessage = "All matching accounts are temporarily rate limited";
+      errorStatus = 429;
+    } else if (protocolUnsupported) {
       errorCode = "model_protocol_unsupported";
       errorMessage = "The requested model is not exposed under the requested protocol";
       errorStatus = 404;
@@ -865,6 +879,7 @@ async function forwardModelRequest(
       "content-type": "application/json",
       "content-length": String(payloadBytes.length),
     };
+    if (errorStatus === 429) responseHeaders["retry-after"] = String(Math.ceil(retryIn / 1000));
     addCorsHeaders(responseHeaders);
     recordRequestLog(deps.storage, {
       request_id: requestId,
@@ -1160,6 +1175,14 @@ async function runAttempts(params: AttemptParams): Promise<void> {
 
     const ttfbMs = elapsedMs(sendAt);
     const status = upstream.statusCode;
+    const markLimited = () => {
+      deps.cooldowns?.mark(account.id, getHeader(upstream.headers, "retry-after"));
+      // Prefer a different account. Preserve same-account variant fallback when
+      // it is the only remaining option for this in-flight request.
+      const other = candidates.slice(index + 1).filter(row => row.account_id !== account.id);
+      if (other.length) candidates.splice(index + 1, candidates.length, ...other);
+    };
+    if (status === 429) markLimited();
     const channelVendor = channel.vendor;
     if (
       status >= 200 &&
@@ -1309,7 +1332,9 @@ async function runAttempts(params: AttemptParams): Promise<void> {
       return;
     }
 
-    await sendResponse({
+    const result = await sendResponse({
+      markLimited,
+      canRetry: index + 1 < candidates.length,
       deps,
       res,
       upstream,
@@ -1325,6 +1350,10 @@ async function runAttempts(params: AttemptParams): Promise<void> {
       capture,
       timeoutSeconds,
     });
+    if (result === "retry" && !res.destroyed) {
+      fallbackCount += 1;
+      continue;
+    }
     return;
   }
 
@@ -1385,6 +1414,8 @@ function decodeUsageBody(body: Buffer, encoding: string | null): Buffer | null {
 }
 
 interface SendResponseParams {
+  canRetry: boolean;
+  markLimited: () => void;
   deps: ProxyDeps;
   res: ServerResponse;
   upstream: UpstreamResponse;
@@ -1401,7 +1432,7 @@ interface SendResponseParams {
   timeoutSeconds: number;
 }
 
-async function sendResponse(params: SendResponseParams): Promise<void> {
+async function sendResponse(params: SendResponseParams): Promise<void | "retry"> {
   const {
     deps,
     res,
@@ -1429,7 +1460,7 @@ async function sendResponse(params: SendResponseParams): Promise<void> {
 
   if (isStream) {
     log.duration_ms = null;
-    await recordRequestLogAndWait(deps.storage, log);
+    let recorded: Promise<void> | undefined;
 
     const contentEncoding = contentEncodingValue(upstream.headers);
     const repairEnabled =
@@ -1437,11 +1468,15 @@ async function sendResponse(params: SendResponseParams): Promise<void> {
     const outgoing: Record<string, HeaderValue> = { ...copyResponseHeaders(upstream.headers) };
     if (repairEnabled) delete outgoing["content-length"];
     addCorsHeaders(outgoing);
-    res.writeHead(status, outgoing);
-    res.flushHeaders();
-    res.socket?.setNoDelay(true);
-
     const done = await pumpStream({
+      canRetry: params.canRetry && status === 200,
+      markLimited: params.markLimited,
+      commit: () => {
+        recorded = recordRequestLogAndWait(deps.storage, log);
+        res.writeHead(status, outgoing);
+        res.flushHeaders();
+        res.socket?.setNoDelay(true);
+      },
       res,
       upstream,
       capture,
@@ -1451,6 +1486,18 @@ async function sendResponse(params: SendResponseParams): Promise<void> {
       timeoutSeconds,
     });
 
+    if (done.route_reason === "stream_rate_limited" && !recorded && !res.destroyed) {
+      const failed = context.logFallback(requestId, status, done.error_message, fallbackCount + 1, done.route_reason);
+      Object.assign(failed, {
+        attempt_seq: attemptSeq,
+        is_stream: true, ttfb_ms: ttfbMs, res_headers_json: resHeadersJson,
+        res_body_b64: done.res_body_b64, duration_ms: done.duration_ms,
+      });
+      await recordRequestLogAndWait(deps.storage, failed);
+      return "retry";
+    }
+    if (!recorded) recorded = recordRequestLogAndWait(deps.storage, log);
+    await recorded;
     updateStreamLog(deps.storage, requestId, {
       ttfb_ms: ttfbMs,
       ttft_ms: done.ttft_ms,
@@ -1778,6 +1825,7 @@ interface StreamDone {
 }
 
 class TimedStreamState {
+  readonly probe = new RateLimitProbe();
   #capture: LogCaptureConfig;
   #requestStartedAt: number;
   #resContentEncoding: string | null;
@@ -1838,6 +1886,7 @@ class TimedStreamState {
   /** 观测链路统一入口：只接收明文（identity / 未知编码时即原始字节）。 */
   #observePlaintext(plain: Buffer): void {
     if (plain.length === 0) return;
+    this.probe.push(plain);
     // 解压后的字节计入既有内存上限。
     if (this.#ttftMs === null && this.#ttftProbeLength + plain.length <= MAX_TTFT_PROBE_BYTES) {
       this.#ttftProbe.push(Buffer.from(plain));
@@ -1882,6 +1931,11 @@ class TimedStreamState {
     // `message_delta` 的 output usage）与 zstd 内部缓冲都可能在最后一块之后才产出。
     // 解压失败/截断只影响观测解压（已解析部分保留），不影响转发、日志与连接。
     await this.#observation.finish();
+    if (this.probe.limited) {
+      success = false;
+      errorMessage = "上游 SSE 限流";
+      routeReason = "stream_rate_limited";
+    }
     const resBodyB64 = this.#capture.capture_res_body
       ? captureResponseBody(
           Buffer.concat(this.#resBody, this.#resBodyLength),
@@ -1955,6 +2009,9 @@ function containsStreamTerminalMarker(bytes: Buffer): boolean {
 }
 
 async function pumpStream(options: {
+  canRetry: boolean;
+  markLimited: () => void;
+  commit: () => void;
   res: ServerResponse;
   upstream: UpstreamResponse;
   capture: LogCaptureConfig;
@@ -1972,7 +2029,7 @@ async function pumpStream(options: {
   });
   const idleTimeoutMs = secondsToMs(timeoutSeconds, DEFAULT_UPSTREAM_TIMEOUT_SECONDS);
 
-  let downstreamClosed = false;
+  let downstreamClosed = res.destroyed;
   let idleTimedOut = false;
   let streamError: unknown = null;
   let completed = false;
@@ -1984,8 +2041,30 @@ async function pumpStream(options: {
     }
   };
   res.on("close", onClose);
+  if (downstreamClosed) discardResponseBody(upstream.body);
 
   const iterator = upstream.body[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
+  // Hold only the uncommitted preamble. Do not replay compressed streams:
+  // decoding is asynchronous and can lag behind bytes already sent.
+  let pending: Buffer[] | null = [];
+  let prefixBytes = 0;
+  let timer: NodeJS.Timeout | undefined;
+  const commit = () => {
+    if (!pending || res.destroyed) return;
+    clearTimeout(timer);
+    options.commit();
+    if (pending.length) res.write(Buffer.concat(pending));
+    pending = null;
+  };
+  if (!options.canRetry || (contentEncoding && contentEncoding !== "identity")) commit();
+  else timer = setTimeout(commit, 2000);
+  let limited = false;
+  const checkLimit = () => {
+    if (state.probe.limited && !limited) {
+      limited = true;
+      options.markLimited();
+    }
+  };
 
   try {
     for (;;) {
@@ -2004,6 +2083,19 @@ async function pumpStream(options: {
         break;
       }
       const output = state.observe(next.value);
+      checkLimit();
+      if (pending) {
+        prefixBytes += next.value.length;
+        if (prefixBytes > MAX_PREFIX_BYTES || pending.length >= 8192 || state.probe.committed) commit();
+        else if (limited && !res.destroyed) {
+          clearTimeout(timer);
+          discardResponseBody(upstream.body);
+          return await state.summarize(false, "上游 SSE 限流", "stream_rate_limited");
+        } else {
+          if (output.length) pending.push(output);
+          continue;
+        }
+      }
       if (output.length > 0) {
         const writable = res.write(output);
         if (!writable) {
@@ -2017,6 +2109,7 @@ async function pumpStream(options: {
       }
     }
 
+    commit();
     const tail = state.finish();
     if (tail.length > 0 && !downstreamClosed && !idleTimedOut) res.write(tail);
 
@@ -2042,6 +2135,8 @@ async function pumpStream(options: {
     res.destroy(streamError instanceof Error ? streamError : undefined);
     return done;
   } finally {
+    clearTimeout(timer);
+    checkLimit();
     res.off("close", onClose);
   }
 }

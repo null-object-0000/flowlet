@@ -1,3 +1,5 @@
+import { proxyCommands } from "../../domains/proxy/commands";
+import { errorMessage } from "../../shared/errors/AppError";
 import { useEffect, useMemo, useState } from "react";
 import { Toast } from "@douyinfe/semi-ui-19";
 import { OverviewServiceStripView, type ProductProtocol } from "@flowlet/product-ui";
@@ -39,27 +41,32 @@ export function OverviewServiceStrip({ status, phase, bindConfig, baseUrl, today
     ? t("启动于 {time}", { time: formatFullTimestamp(status.started_at, language) })
     : undefined;
 
-  const copy = async (value: string, kind: "endpoint" | "token") => {
+  const copy = async (value: string, _kind: "endpoint" | "token") => {
     try {
       await copyText(value);
-      Toast.success(kind === "endpoint"
-        ? t("{label} 已复制", { label: t("客户端接入") })
-        : t("{label} 已复制", { label: t("客户端 Token") }));
     } catch {
       Toast.error(t("复制失败"));
+      throw new Error("copy failed");
     }
   };
 
   const test = async (protocol: ProductProtocol) => {
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 650));
-    Toast.success(t("{protocol} 接口连接正常", { protocol: protocol === "openai" ? "OpenAI" : "Anthropic" }));
+    try {
+      const models = await proxyCommands.probe(protocol);
+      const name = protocol === "openai" ? "OpenAI" : "Anthropic";
+      const message = t("{name} 代理鉴权通过，返回 {count} 个模型。未调用上游推理。", { name, count: models.length });
+      if (models.length) Toast.success(message);
+      else Toast.warning(message);
+    } catch (error) {
+      Toast.error(t("测试连接失败：{message}", { message: errorMessage(error) }));
+    }
   };
 
   return (
     <OverviewServiceStripView
       model={{
         running,
-        statusTitle: getProxyPhaseLabel(phase),
+        statusTitle: t(getProxyPhaseLabel(phase)),
         statusSubtitle: `${t(proxyScope === "remote" ? "远程代理" : "本地代理")} · ${uptimeText ? t("已运行 {time}", { time: uptimeText }) : t("已停止")}`,
         statusTooltip: startedAtTitle,
         usageLabel: t("今日消耗"),

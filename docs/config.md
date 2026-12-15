@@ -190,7 +190,7 @@ Electron 具体路径以 `packages/flowlet-desktop/src/paths.ts` 为准；Node �
   "capture_res_headers": true,       // 记录响应 Header
   "capture_res_body": true,          // 记录响应 Body
   "max_body_bytes": 1048576,         // 单条 Body 最大字节数（1 MB）
-  "redact_sensitive_headers": false, // 是否脱敏敏感 Header
+  "redact_sensitive_headers": true, // 额外屏蔽来源页及转发 IP
   "body_retention_days": 7,          // Body 保留天数（-1=永久, 0=不保留, N=保留 N 天后清除）
   "body_max_size_mb": 1024,          // Body 数据体积上限（MB），超出后按比例清理最老的记录（0=不限制）
   "body_prune_ratio": 0.1            // 超出体积上限时，清理最老记录的比例（0.0~1.0）
@@ -206,7 +206,7 @@ Electron 具体路径以 `packages/flowlet-desktop/src/paths.ts` 为准；Node �
 | `capture_res_headers` | `bool` | `true` | 是否记录响应 Header |
 | `capture_res_body` | `bool` | `true` | 是否记录响应 Body |
 | `max_body_bytes` | `number` | `1048576` | 单条 Body 截断上限（1 MB） |
-| `redact_sensitive_headers` | `bool` | `false` | 关闭时原样保存、展示和复制；开启后，`authorization` / `x-api-key` / `cookie` / `set-cookie` / `x-auth-token` 在落库前被替换为 `[redacted]` |
+| `redact_sensitive_headers` | `bool` | `true` | 鉴权头和 Cookie 始终替换为 `[redacted]`。开启时还会遮盖 `x-forwarded-for`、`x-real-ip`、`forwarded` 和 `referer` |
 | `body_retention_days` | `number` | `7` | Body 保留天数：`-1` = 永久保留；`0` = 不保留（落库后立即清除 Body）；`N` = 保留 N 天后自动清除 |
 | `body_max_size_mb` | `number` | `1024` | Body 数据体积上限（MB）。超出后按 `body_prune_ratio` 比例清理至少一小时前、已有完整 Token 统计的记录。`0` = 不限制（仅受 `body_retention_days` 控制） |
 | `body_prune_ratio` | `number` | `0.1` | 超出 `body_max_size_mb` 时，单次清理最老记录的比例（`0.0`~`1.0`）。例如 `0.1` = 清理最老的 10%（按 `created_at` 升序），将体积压回阈值以下 |
@@ -224,7 +224,7 @@ Electron 具体路径以 `packages/flowlet-desktop/src/paths.ts` 为准；Node �
   `request-captures/`；SQLite 只保存随机读取所需的相对路径、offset、长度和校验和。
 - 新请求的 `req_body_b64` / `res_body_b64` SQLite 列保持 `NULL`；旧数据库中尚未迁移的
   Body 仍可由详情与数据修复链路兼容读取。
-- UI 不再二次脱敏，展示和复制的内容与 SQLite 捕获内容一致。
+- 历史详情读取时屏蔽鉴权头，不回写旧文件。正文和错误仍可能包含敏感数据，分享时请使用「复制脱敏诊断」。
 - 清理仅针对输入、输出 Token 均已完成计算的记录，确保未完成计算的记录仍可重解析。
 - 桌面 Host 与 Web / Docker Host 都在应用启动 15 分钟后执行第一次清理，之后每 15 分钟执行一次；任务在后台线程运行，并写入任务日志。每轮先把最多 200 条旧 SQLite Body 搬迁到捕获文件，文件引用提交成功后才清空旧列；随后执行过期和超限清理。完成后，已启用增量回收的数据库最多向文件系统归还 64 MB 空闲页，避免长时间锁库。
 - 过期清理与体积上限清理都会记录请求、响应 Body 各自的清理时间与原因，详情页可区分“未捕获”“数据过期被清理”和“因空间上限被清理”。
@@ -404,7 +404,7 @@ Bearer，Anthropic-compatible 使用 `x-api-key`。模型只能从标准 OpenAI 
 `responses`（仅无状态透传）与 `images`。模型列表为 `GET /v1/models`，
 Bearer 鉴权；账号级 Base URL 覆盖同时用于测试连接、模型同步和代理。
 默认主模型 `gpt-6.1-sol`，小模型 `gpt-6-luna`；模型白名单还包括
-`gpt-6.2-sol`、`gpt-6.2-astra`、`gpt-6.1-terra`、`gpt-6-astra`、`gpt-6-sol`。仍须拉取模型列表并显式勾选，
+`gpt-6.3-astra`、`gpt-6.2-sol`、`gpt-6.2-astra`、`gpt-6.1-terra`、`gpt-6-astra`、`gpt-6-sol`。仍须拉取模型列表并显式勾选，
 只为列表实际返回的选中模型生成直连路由；同一规范模型的多账号/多变体形成候选池，
 按请求协议与渠道声明匹配，不再要求渠道同时支持 OpenAI 和 Anthropic，
 Anthropic 请求不会落到 ChatGPT API。
@@ -588,14 +588,17 @@ Provider 固定发这个官方名），`deepseek-v4-flash-0731` → `deepseek-v4
 
 ```jsonc
 "default_exposed_models": {
-  "openai-api": ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"],
+  "openai-api": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"],
   "longcat": ["LongCat-2.0", "LongCat-2.5"],
   "deepseek": ["deepseek-v4-flash", "deepseek-v4.1-flash", "deepseek-v4-flash-vision-exp", "deepseek-v4-pro"],
   "kimi": ["kimi-k3.1-pro", "kimi-k3", "kimi-k2.7-code"],
   "qwen": ["qwen4-max", "qwen3.8-max", "qwen3.8-flash", "qwen3.7-max", "qwen3.7-plus", "qwen3.7-flash", "qwen3.6-plus", "qwen3.6-flash"],
   "zhipu": ["glm-5.4", "glm-5.3", "glm-5.3-flash", "glm-5.2", "glm-4.7", "glm-4.5-air"],
   "hunyuan": ["hy4", "hy4-flash"],
-  "openrouter": ["ox-alpha", "nemotron-3.5-lightning", "nemotron-3-super-120b-a12b", "nemotron-3-ultra-550b-a55b"]
+  "openrouter": [
+    "ox-alpha", "nemotron-3.5-lightning", "nemotron-3-super-120b-a12b", "nemotron-3-ultra-550b-a55b",
+    "nemotron-3.5-super-vl", "particle-1", "flint-v1.1", "gemma-4-26b-a4b-it"
+  ]
 }
 ```
 
@@ -619,9 +622,9 @@ LongCat 同时登记 `LongCat-2.0` 与 `LongCat-2.5`，两者是独立模型身�
 [千问 Qwen4-Max](https://help.aliyun.com/en/model-studio/qwen4-max)、
 [Moonshot Kimi-K3.1-Pro](https://huggingface.co/moonshotai/Kimi-K3.1-Pro)。
 
-`gpt-6.2-sol`、`gpt-6.2-astra` 是独立规范模型，不作为 `gpt-6.1-*` 的别名。
+`gpt-6.3-astra`、`gpt-6.2-sol`、`gpt-6.2-astra` 各有独立的规范模型 ID。
 官方归属为 OpenAI，规格、图片/PDF 能力与 USD 基准价继续读取本地 `models-dev.json`
-的 `openai` provider；目录缺失时不复制 6.1 型号数据。发布参考：
+的 `openai` provider；目录缺失时不沿用其他型号的数据。6.2 发布参考：
 [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)、
 [GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra)。
 
@@ -632,8 +635,9 @@ LongCat 同时登记 `LongCat-2.0` 与 `LongCat-2.5`，两者是独立模型身�
   `FLOWLET_SUPPORTED_MODELS` 均读取该目录，不需要双写同步。
 - 白名单**不按渠道区分**：任意渠道账号只要底层 `/models` 返回了其中的模型，就可勾选开放。
   例如千问套餐端点也会返回 `deepseek-v4-pro`，该模型在全局白名单内，故可勾选。
-  OpenRouter 返回的 `stealth/ox-alpha` 会规范化为对外模型 `ox-alpha`；三款 NVIDIA 免费模型的
-  `nvidia/nemotron-*:free` 原始 ID 也会规范化为不带命名空间和 `:free` 后缀的对外模型 ID。
+  OpenRouter 返回的 `stealth/ox-alpha` 会规范化为对外模型 `ox-alpha`。目录中显式登记的免费变体
+  （例如 `nvidia/nemotron-3.5-super-vl:free`、`particle-ai/particle-1:free`、
+  `recursive/flint-v1.1:free`、`google/gemma-4-26b-a4b-it:free`）也会归一到对应的规范模型 ID。
   路由始终保留完整上游 ID；`default_exposed_models.openrouter` 只登记这些 OpenRouter 资源的
   目录归属，账号仍需用户显式勾选。
 - 一个账号开放哪些模型由**用户显式选择**：在账号编辑器里手动「拉取模型列表」
@@ -651,13 +655,13 @@ LongCat 同时登记 `LongCat-2.0` 与 `LongCat-2.5`，两者是独立模型身�
 - `channel_accounts.synced_models` / `models_synced_at` 保存最近一次 `/models` 结果，
   既作为编辑器候选池缓存，也作为已配置账号生成路由时的来源校验；未在
   `synced_models` 中的模型不会生成或保留路由。
-- 保存账号时前端按 `exposed_models` 对账路由：删除取消勾选模型关联的直连路由、补齐新勾选模型的直连路由，
+- 保存账号时 Node Host 在同一 SQLite 事务中写入账号并按 `exposed_models` 对账路由：删除取消勾选模型关联的直连路由、补齐新勾选模型的直连路由，
   保留用户已有的启停状态、优先级和时间戳。
 - 自动补齐路由时，只有全局最早创建的渠道账号的新路由默认开启；后续新增的任何官方
   或自定义渠道账号，其新路由默认关闭并等待用户手动开启。已有路由的启停状态不追溯修改。
 - 合并逻辑前后端各一份：`packages/flowlet-core/src/config/index.ts` 的 `mergeDefaultRoutes`
   与 `src/domains/model/commands.ts` 的 `mergeDefaultRoutes`，行为必须一致（只追加缺失路由，
-  不覆盖用户已有的启停状态、优先级和时间戳；删除动作由前端 `reconcileAccountRoutes` 在保存时执行）。
+  不覆盖用户已有的启停状态、优先级和时间戳；删除动作由 Node `reconcileSelectedRoutes` 在保存和启动时执行）。
 - `custom` 渠道不例外：模型必须来自该账号 `/models` 返回结果，并与全局白名单取交集；
   白名单外模型展示为“不支持”且禁用勾选，不能进入 `exposed_models` 或生成路由。
 - `openrouter` 是聚合渠道：`/models` 返回全部主流模型（带 `vendor/` 前缀，按

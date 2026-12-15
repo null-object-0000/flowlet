@@ -81,16 +81,21 @@ export function resolveOpenRouterModelsDevModel(
   const provider = catalog.openrouter;
   if (!provider?.models) return null;
   const normalized = upstreamModel.trim().toLowerCase();
-  const canonical = (canonicalModelId(upstreamModel) ?? upstreamModel).trim().toLowerCase();
+  const canonicalId = canonicalModelId(upstreamModel);
+  const canonical = (canonicalId ?? upstreamModel).trim().toLowerCase();
   let fallback: ModelsDevModel | null = null;
+  let aliasFallback: ModelsDevModel | null = null;
   for (const [key, model] of Object.entries(provider.models)) {
     const ids = [key, model.id].map((value) => value.trim().toLowerCase());
     if (ids.includes(normalized)) return resolvedFromModelsDev(provider.name, model);
     if (ids.some((value) => value === canonical || value.endsWith(`/${canonical}`))) {
       fallback ??= model;
+    } else if (canonicalId && ids.some((value) => canonicalModelId(value) === canonicalId)) {
+      aliasFallback ??= model;
     }
   }
-  return fallback ? resolvedFromModelsDev(provider.name, fallback) : null;
+  const model = fallback ?? aliasFallback;
+  return model ? resolvedFromModelsDev(provider.name, model) : null;
 }
 
 /** 规格优先级：models-cn → models.dev。 */

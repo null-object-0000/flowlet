@@ -1,3 +1,4 @@
+import { CaptureAudit } from "./CaptureAudit";
 import { Select, Switch, Toast } from "@douyinfe/semi-ui-19";
 import { useLogCaptureSetting } from "../../features/settings/useLogCaptureSetting";
 import { SettingRow, SettingSection, SettingBadge } from "./SettingRow";
@@ -101,15 +102,16 @@ export function CaptureSettings() {
       </div>
 
       <SettingSection title={t("隐私保护")} keywords="隐私 脱敏 Header Authorization X-API-Key Cookie">
+        <CaptureAudit />
         <SettingRow
           name={t("自动脱敏敏感 Header")}
-          help={t("将 Authorization、X-API-Key、Cookie 等敏感字段替换为 [redacted]")}
+          help={t("鉴权头和 Cookie 始终脱敏。开启后还会隐藏转发 IP 和来源页面。")}
           control={(
             <>
               <SettingBadge>{t("推荐开启")}</SettingBadge>
               <Switch
                 aria-label={t("自动脱敏敏感 Header")}
-                checked={data?.redact_sensitive_headers ?? false}
+                checked={data?.redact_sensitive_headers ?? true}
                 loading={logCapture.query.isLoading || logCapture.mutation.isPending}
                 onChange={(checked) => void update("redact_sensitive_headers", checked)}
               />

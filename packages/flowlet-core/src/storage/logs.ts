@@ -1,3 +1,5 @@
+import { protectCapture } from "./privacy.ts";
+import { redactedHeaderKeys } from "../proxy/http.ts";
 // 请求日志 / 用量记录的读写 SQL 层。
 //
 // 对应 packages/flowlet-core/src/storage/usage.ts：
@@ -165,7 +167,10 @@ export function listRequestLogsPage(db: DatabaseSync, filter: JsonRow): JsonRow 
     params.push(accountId);
   }
   if (model !== "") {
-    if (modelKind === "public") {
+    if (modelKind === "canonical") {
+      clauses.push("rl.virtual_model = ?");
+      params.push(model);
+    } else if (modelKind === "public") {
       clauses.push("COALESCE(rl.public_model, rl.virtual_model) = ?");
       params.push(model);
     } else if (modelKind === "upstream") {
@@ -193,6 +198,9 @@ export function listRequestLogsPage(db: DatabaseSync, filter: JsonRow): JsonRow 
     clauses.push("rl.created_at < datetime(?)");
     params.push(endAt);
   }
+  if (filter.session_status === "unassigned") {
+    clauses.push("(coalesce(rl.agent_type, '') = '' OR coalesce(rl.agent_session_id, '') = '')");
+  }
   if (tokenStatus === "unknown") {
     clauses.push("ur.total_tokens IS NULL");
   }
@@ -202,9 +210,9 @@ export function listRequestLogsPage(db: DatabaseSync, filter: JsonRow): JsonRow 
       `(rl.path LIKE ? OR rl.request_id = ? OR rl.error_message LIKE ?
         OR COALESCE(rl.public_model, rl.virtual_model, '') LIKE ?
         OR COALESCE(ca.name, rl.account_name, rl.account_id, '') LIKE ?
-        OR COALESCE(rl.agent_session_id, '') LIKE ?)`,
+        OR COALESCE(rl.agent_session_id, '') LIKE ? OR rl.parent_agent_session_id = ?)`,
     );
-    params.push(like, search, like, like, like, like);
+    params.push(like, search, like, like, like, like, search);
   }
 
   const whereSql = `WHERE ${clauses.join(" AND ")}`;
@@ -279,7 +287,7 @@ export function listRequestLogsPage(db: DatabaseSync, filter: JsonRow): JsonRow 
   `;
   const rows = db.prepare(listSql).all(...params, pageSize, offset) as Array<Record<string, unknown>>;
   const logRows = rows.map((row) => requestLogRow(row, LIST_COLUMNS, { includeBodies: false }));
-  return { rows: logRows, total: requestCount, page, pageSize, summary };
+  return { rows: logRows.map(protectCapture), total: requestCount, page, pageSize, summary };
 }
 
 /**
@@ -343,8 +351,24 @@ export function listRequestLogsByRequestId(
     )
     .all(requestId) as Array<Record<string, unknown>>;
   const logRows = rows.map((row) => requestLogRow(row, LIST_COLUMNS, { includeBodies: true }));
-  for (const logRow of logRows) hydrateRequestCapture(db, store, logRow);
-  return logRows;
+  // Old inline and compressed captures can predate mandatory auth redaction.
+  const privateKeys = new Set(redactedHeaderKeys(false));
+  for (const logRow of logRows) {
+    hydrateRequestCapture(db, store, logRow);
+    for (const field of ["req_headers_json", "res_headers_json"]) {
+      const raw = logRow[field];
+      if (typeof raw !== "string") continue;
+      try {
+        const headers = JSON.parse(raw);
+        if (!headers || typeof headers !== "object" || Array.isArray(headers)) throw new Error();
+        for (const key of Object.keys(headers)) {
+          if (privateKeys.has(key.toLowerCase())) headers[key] = "[redacted]";
+        }
+        logRow[field] = JSON.stringify(headers);
+      } catch { logRow[field] = null; }
+    }
+  }
+  return logRows.map(protectCapture);
 }
 
 /** Node Host list_request_log_clients（筛选项：未知客户端用空 id + "未知"）。 */
@@ -434,6 +458,7 @@ export function listRequestLogChannelAccounts(db: DatabaseSync): JsonRow {
  * 而是压缩进 `.flcap` 帧并写 request_capture_refs 指针；写帧失败时 refs 置 failed。
  */
 export function insertRequestLog(db: DatabaseSync, store: RequestCaptureStore, log: JsonRow): string {
+  log = protectCapture(log);
   const requestLogId = randomUUID().replace(/-/g, "");
   db.prepare(
     `INSERT INTO request_logs (
@@ -518,6 +543,7 @@ export function updateRequestLogTiming(
   requestId: string,
   patch: JsonRow,
 ): void {
+  patch = protectCapture(patch);
   const has = (key: string): boolean =>
     Object.prototype.hasOwnProperty.call(patch, key) && patch[key] !== undefined;
   const ttfbMs = has("ttfb_ms") ? Number(patch.ttfb_ms) : null;

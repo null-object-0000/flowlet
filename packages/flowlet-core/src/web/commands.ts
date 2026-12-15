@@ -1,3 +1,5 @@
+import { modelCatalog } from "../catalog/index.ts";
+import { isDeepStrictEqual } from "node:util";
 // Web Host 命令 dispatch。Owner: node-web.
 //
 // 实现入口：packages/flowlet-core/src/web/commands.ts。命令名、参数名（camelCase）、
@@ -7,6 +9,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { reconcileSelectedRoutes } from "../config/index.ts";
 import { CommandError } from "../types.ts";
 import { modelsCnSourceCandidates } from "../catalog/sources.ts";
 import { a2aGateway } from "../a2a/gateway.ts";
@@ -88,13 +91,15 @@ interface StorageFacade {
   getAppMeta(key: string): string | null;
   setAppMeta(key: string, value: string): void;
   listChannelAccounts(): JsonRow[];
-  saveChannelAccounts(accounts: JsonRow[]): JsonRow[] | void;
+  saveChannelAccounts(accounts: JsonRow[], routes?: JsonRow[]): JsonRow[] | void;
   saveRouteCandidates(routes: JsonRow[]): void;
   saveVirtualModels(models: JsonRow[]): void;
   listChannelModels(): JsonRow[];
   saveChannelModels(models: JsonRow[]): void;
   latestBalanceSnapshots(): JsonRow[];
   saveBalanceSnapshot(snapshot: JsonRow): void;
+  privacyBatch(cursor: number, confirm: string | null): JsonRow;
+  activity(scope: string): JsonRow[];
   listRequestLogsPage(filter: JsonRow): JsonRow;
   listRequestLogsByRequestId(requestId: string): JsonRow[];
   listRequestLogClients(): JsonRow[];
@@ -322,7 +327,7 @@ function structArray(args: JsonRow, name: string, structName: string, required: 
 }
 
 const LOGS_FILTER_REQUIRED = ["page", "page_size", "status", "client_id", "channel_id", "search"];
-const LOGS_FILTER_OPTIONAL = ["time_range", "model", "model_kind", "start_at", "end_at", "token_status", "account_id"];
+const LOGS_FILTER_OPTIONAL = ["time_range", "model", "model_kind", "start_at", "end_at", "token_status", "account_id", "session_status"];
 
 function parseLogsFilter(args: JsonRow): JsonRow {
   const filter = argObject(args, "filter", "LogsFilter");
@@ -381,6 +386,16 @@ function parseRfc3339(label: string, value: string): number {
 
 function snapshot(ctx: WebContext): JsonRow {
   return ctx.runtimeConfig.snapshot();
+}
+
+// Older clients omit expected. Compare the JSON representation that the
+// editor actually received, immediately before the synchronous write.
+function checkRevision(ctx: WebContext, args: JsonRow, field: string) {
+  if (args.expected === undefined) return;
+  const current = JSON.parse(JSON.stringify(snapshotArray(ctx, field)));
+  if (!isDeepStrictEqual(args.expected, current)) {
+    throw new CommandError(409, "stale_configuration", "配置已在其他窗口修改，请刷新并确认最新内容后重试");
+  }
 }
 
 function snapshotArray(ctx: WebContext, field: string): JsonRow[] {
@@ -635,16 +650,23 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
       return s.listChannelModels();
 
     case "save_channel_accounts": {
+      checkRevision(ctx, args, "accounts");
       const accounts = structArray(args, "accounts", "ChannelAccount", CHANNEL_ACCOUNT_REQUIRED);
-      const saved = s.saveChannelAccounts(accounts);
+      const routes = reconcileSelectedRoutes(snapshotArray(ctx, "routes"), accounts, snapshotArray(ctx, "channels"));
+      const saved = s.saveChannelAccounts(accounts, routes);
       const normalized = Array.isArray(saved) ? saved : s.listChannelAccounts();
       ctx.runtimeConfig.update((draft) => {
         draft.accounts = normalized;
+        draft.routes = routes;
       });
       return normalized;
     }
     case "save_route_candidates": {
+      checkRevision(ctx, args, "routes");
       const routes = structArray(args, "routes", "RouteCandidate", ROUTE_CANDIDATE_REQUIRED);
+      if (reconcileSelectedRoutes(routes, snapshotArray(ctx, "accounts"), snapshotArray(ctx, "channels"), false).length !== routes.length) {
+        throw new CommandError(409, "route_selection_changed", "账号或开放模型已变更，请刷新后重试");
+      }
       s.saveRouteCandidates(routes);
       // Node Host 直接把入参写进快照（不重新读取），这里保持同样语义。
       ctx.runtimeConfig.update((draft) => {
@@ -661,6 +683,27 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
       return null;
     }
 
+    case "probe_proxy_models": {
+      const status = ctx.proxy.status();
+      if (!status.running) throw CommandError.badRequest("代理未运行");
+      const { default_client_token: token } = ctx.proxy.bindConfig();
+      const port = Number(status.bind_addr.split(":").at(-1));
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw CommandError.badRequest("代理端口无效");
+      const anthropic = args.protocol === "anthropic";
+      const path = anthropic ? "/anthropic/v1/models" : "/v1/models";
+      // Never accept a destination from the renderer or follow redirects with credentials.
+      const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+        headers: anthropic ? { "x-api-key": token } : { authorization: `Bearer ${token}` },
+        redirect: "error", signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw CommandError.badRequest(`HTTP ${response.status}`);
+      }
+      const result = await response.json() as { data?: { id: string }[] };
+      if (!Array.isArray(result.data)) throw CommandError.badRequest("无效的模型列表");
+      return result.data.map(item => item.id);
+    }
     case "proxy_status":
       return ctx.proxy.status();
     case "start_proxy":
@@ -731,6 +774,16 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
     case "query_balance":
       return queryBalance(ctx, argString(args, "accountId"));
 
+    case "audit_captures": {
+      const cursor = args.cursor ?? Number.MAX_SAFE_INTEGER;
+      if (typeof cursor !== "number" || !Number.isSafeInteger(cursor) || cursor < 1) throw CommandError.badRequest("无效的扫描位置");
+      return s.privacyBatch(cursor, argOptionalString(args, "confirm"));
+    }
+    case "recent_activity": {
+      const scope = argString(args, "scope");
+      if (!["accounts", "models", "tasks"].includes(scope)) throw CommandError.badRequest("无效的统计范围");
+      return s.activity(scope);
+    }
     case "list_request_logs": {
       // Node Host LogsPageResult 是 camelCase 结构体：page/pageSize。storage 层曾用
       // page_size（历史 stub 契约），这里做一次字段归一，保证 Web 输出与 Node Host 逐字段一致。
@@ -819,6 +872,7 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
       return null;
     }
 
+    case "get_model_identities": return modelCatalog().raw();
     case "get_models_cn_catalog":
       return readModelsCnCatalog(ctx.catalogDir);
     case "get_models_dev_provider_catalog":

@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@douyinfe/semi-ui-19";
-import { IconCopy, IconEyeClosed, IconEyeOpened, IconLink } from "@douyinfe/semi-icons";
+import { IconTick, IconCopy, IconEyeClosed, IconEyeOpened, IconLink } from "@douyinfe/semi-icons";
 import styles from "./OverviewServiceStripView.module.css";
 
 export type ProductProtocol = "openai" | "anthropic";
@@ -51,6 +51,17 @@ export function OverviewServiceStripView({
   const [protocol, setProtocol] = useState<ProductProtocol>("openai");
   const [tokenVisible, setTokenVisible] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [copied, setCopied] = useState<{ kind: "endpoint" | "token" } | null>(null);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(null), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  useEffect(() => { setCopied(null); setTokenVisible(false); }, [protocol, model.clientToken]);
+  const copy = async (value: string, kind: "endpoint" | "token") => {
+    try { await onCopy?.(value, kind); setCopied({ kind }); }
+    catch { setCopied(null); } // Caller reports clipboard errors.
+  };
   const endpoint = model.endpoints[protocol];
 
   const test = async () => {
@@ -94,7 +105,7 @@ export function OverviewServiceStripView({
         </div>
         <div className={styles.inlineEndpoint}>
           <div className={styles.inlineCode}>{endpoint}</div>
-          {onCopy ? <button type="button" className={styles.iconBtn} title={labels.copyBaseUrl} aria-label={labels.copyBaseUrl} onClick={() => void onCopy(endpoint, "endpoint")}><IconCopy aria-hidden="true" /></button> : null}
+          {onCopy ? <button type="button" className={styles.iconBtn} title={labels.copyBaseUrl} aria-label={labels.copyBaseUrl} onClick={() => void copy(endpoint, "endpoint")}>{copied?.kind === "endpoint" ? <IconTick aria-hidden="true" /> : <IconCopy aria-hidden="true" />}</button> : null}
           {onTest ? <Button className={styles.iconBtn} icon={<IconLink aria-hidden="true" />} title={labels.testConnection} aria-label={labels.testConnection} loading={testing} theme="borderless" onClick={() => void test()} /> : null}
         </div>
       </div>
@@ -104,7 +115,7 @@ export function OverviewServiceStripView({
         <div className={styles.tokenRow}>
           <div className={styles.tokenValueMasked}>{model.clientToken ? (tokenVisible ? model.clientToken : "••••••••••••••••") : "—"}</div>
           {model.clientToken ? <button type="button" className={styles.iconBtn} title={tokenVisible ? labels.hideToken : labels.showToken} aria-label={tokenVisible ? labels.hideToken : labels.showToken} aria-pressed={tokenVisible} onClick={() => setTokenVisible((value) => !value)}>{tokenVisible ? <IconEyeClosed aria-hidden="true" /> : <IconEyeOpened aria-hidden="true" />}</button> : null}
-          {model.clientToken && onCopy ? <button type="button" className={styles.iconBtn} title={labels.copyToken} aria-label={labels.copyToken} onClick={() => void onCopy(model.clientToken!, "token")}><IconCopy aria-hidden="true" /></button> : null}
+          {model.clientToken && onCopy ? <button type="button" className={styles.iconBtn} title={labels.copyToken} aria-label={labels.copyToken} onClick={() => void copy(model.clientToken!, "token")}>{copied?.kind === "token" ? <IconTick aria-hidden="true" /> : <IconCopy aria-hidden="true" />}</button> : null}
         </div>
       </div>
     </div>

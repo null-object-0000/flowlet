@@ -1,3 +1,4 @@
+import { usableRoute } from "../../domains/model/availability";
 /** 从路由候选、渠道账号与渠道预设推导「Agent 默认模型」可选池。
  *
  *  可用 = 启用路由 + 健康账号（启用、有 API Key、凭证健康）+ 渠道支持该路由协议，
@@ -17,25 +18,12 @@ export function computeAvailableModels(
   accounts: readonly ChannelAccount[] | undefined,
   channels: readonly ChannelPreset[] | undefined,
 ): AgentAvailableModel[] {
-  const routableAccountIds = new Set(
-    (accounts ?? [])
-      .filter((account) =>
-        account.enabled
-        && account.api_key.trim().length > 0
-        && account.credential_status === "healthy")
-      .map((account) => account.id),
-  );
+  const byAccount = new Map((accounts ?? []).map(account => [account.id, account]));
   const channelsById = new Map((channels ?? []).map((channel) => [channel.id, channel]));
   const protocolsByModel = new Map<string, Set<AgentModelProtocol>>();
 
   for (const route of routes ?? []) {
-    if (!route.enabled) continue;
-    if (!routableAccountIds.has(route.account_id)) continue;
-    const channel = channelsById.get(route.channel_id);
-    // Host 渠道预设实际序列化 `enabled`；前端 ChannelPreset 类型尚未声明该字段，
-    // 缺失时按启用处理，避免误判旧数据。
-    const channelEnabled = (channel as (ChannelPreset & { enabled?: boolean }) | undefined)?.enabled !== false;
-    if (!channel || !channelEnabled || !channel.supported_protocols.includes(route.client_protocol)) continue;
+    if (!usableRoute(route, byAccount.get(route.account_id), channelsById.get(route.channel_id))) continue;
     const model = canonicalModelId(route.virtual_model_id);
     // 对外模型与上游模型必须归一到同一规范模型，否则该路由不参与代理。
     if (!model || modelKindFor(model) !== "chat" || model !== canonicalModelId(route.upstream_model)) continue;

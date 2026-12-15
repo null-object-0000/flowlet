@@ -215,6 +215,8 @@ try {
     ["list_virtual_models", {}],
     ["list_channel_models", {}],
     ["proxy_status", {}],
+    ["probe_proxy_models", { protocol: "openai" }],
+    ["probe_proxy_models", { protocol: "anthropic" }],
     ["get_proxy_bind_config", {}],
     ["get_log_capture_config", {}],
     ["get_upstream_proxy_config", {}],
@@ -268,6 +270,20 @@ try {
   db.close();
   check("request_logs 已落库", logsCount > 0, `rows=${logsCount}`);
   check("usage_records 已落库", usageCount > 0, `rows=${usageCount}`);
+
+  const { body: savedAccounts } = await admin("list_channel_accounts");
+  const { body: oldRoutes } = await admin("list_route_candidates");
+  const health = await admin("recent_activity", { scope: "models" });
+  check("按最终请求统计模型健康", health.status === 200 && health.body.some(row => row.requests > 0));
+  const privacy = await admin("audit_captures", {});
+  check("隐私预览只返回汇总", privacy.status === 200 && privacy.body.scanned > 0 && !privacy.body.rows);
+  const save = await admin("save_channel_accounts", { expected: savedAccounts, accounts: savedAccounts.map(a => ({ ...a, exposed_models: [] })) });
+  const { body: after } = await admin("probe_proxy_models", { protocol: "openai" });
+  check("取消开放时账号与路由同步生效", save.status === 200 && Array.isArray(after) && after.length === 0);
+  const conflict = await admin("save_channel_accounts", { expected: savedAccounts, accounts: savedAccounts });
+  check("过期账号列表无法覆盖新配置", conflict.status === 409);
+  const stale = await admin("save_route_candidates", { routes: oldRoutes });
+  check("过期路由无法重新开放已取消的模型", stale.status === 409, `status=${stale.status}`);
 
   ok = results.every((r) => r.ok);
 } catch (error) {

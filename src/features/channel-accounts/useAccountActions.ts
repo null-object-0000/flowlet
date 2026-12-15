@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Toast } from "@douyinfe/semi-ui-19";
 import { accountCommands } from "../../domains/account/commands";
-import { modelCommands, reconcileAccountRoutes, routesDiffer } from "../../domains/model/commands";
 import { isQwenTokenPlanAccount } from "../../domains/channel/types";
 import { queryKeys } from "../../shared/query-keys";
 import { effectiveOpenAiBaseUrl, type AccountBalanceSnapshot, type ChannelAccount } from "../../domains/account/types";
@@ -26,30 +25,25 @@ export function useAccountActions(presets: ChannelPreset[]) {
     mutationFn: async (accounts: ChannelAccount[]) => {
       const previous = qc.getQueryData<ChannelAccount[]>(queryKeys.account.list()) ?? [];
       const refreshAccountIds = changedAccountIds(previous, accounts);
-      const saved = await accountCommands.saveAll(accounts);
-      const refresh = await refreshSavedAccounts(saved, presets, refreshAccountIds);
-      return { saved, ...refresh };
+      const saved = await accountCommands.saveAll(accounts, previous);
+      return { saved, refreshAccountIds };
     },
-    onSuccess: ({ saved, balanceRequested, routesUpdated, failures }) => {
+    onSuccess: ({ saved, refreshAccountIds }) => {
       qc.setQueryData(queryKeys.account.list(), saved);
       void refetchAccounts();
-      if (balanceRequested) {
-        void qc.refetchQueries({ queryKey: queryKeys.usage.latestBalanceSnapshots(), exact: true });
-      }
-      if (routesUpdated) {
-        void qc.refetchQueries({ queryKey: queryKeys.model.candidates(), exact: true });
-      }
+      void qc.invalidateQueries({ queryKey: queryKeys.model.candidates() });
+      void refreshSavedAccounts(saved, presets, refreshAccountIds).then(({ balanceRequested, failures }) => {
+        if (balanceRequested) void qc.invalidateQueries({ queryKey: queryKeys.usage.latestBalanceSnapshots() });
+        if (failures.length) Toast.warning(t("账号已保存，但自动更新失败：{message}", {
+          message: failures.map(failure => `${failure.accountName}: ${failure.message}`).join("；"),
+        }));
+      });
       // 请求日志/用量里的账号名是请求时刻的快照，展示与搜索由 Node Host 查询连表
       // channel_accounts 解析当前名。改名保存后失效相关查询，使打开中的日志/
       // 用量页立即按新名重新连表展示。
       void qc.invalidateQueries({ queryKey: queryKeys.requestLog.all });
       void qc.invalidateQueries({ queryKey: queryKeys.usage.all });
       void qc.invalidateQueries({ queryKey: queryKeys.accountWorkspace.status() });
-      if (failures.length > 0) {
-        Toast.warning(t("账号已保存，但自动更新失败：{message}", {
-          message: failures.map((failure) => `${failure.accountName}: ${failure.message}`).join("；"),
-        }));
-      }
     },
   });
 
@@ -87,10 +81,9 @@ type AutoRefreshOperation = {
   run: () => Promise<void>;
 };
 
-type AutoRefreshFailureKind = AutoRefreshOperation["kind"] | "routes";
+type AutoRefreshFailureKind = AutoRefreshOperation["kind"];
 export type AccountAutoRefreshResult = {
   balanceRequested: boolean;
-  routesUpdated: boolean;
   failures: Array<{ accountId: string; accountName: string; kind: AutoRefreshFailureKind; message: string }>;
 };
 
@@ -98,8 +91,7 @@ export type AccountAutoRefreshResult = {
  * Keep post-save network work outside the Node Host persistence command: saving is
  * authoritative even when an upstream balance endpoint is temporarily
  * unavailable. Model exposure is NOT synced here — the user pulls /models and
- * selects exposed models explicitly in the account editor; on save we only
- * reconcile routes against each account's selected `exposed_models`.
+ * selects exposed models explicitly in the account editor; the Host commits routes with accounts.
  */
 export async function refreshSavedAccounts(
   accounts: ChannelAccount[],
@@ -141,33 +133,8 @@ export async function refreshSavedAccounts(
     message: errorMessage(result.reason),
   }] : []);
 
-  // 路由对账：exposed_models 为 null 的账号（尚未用新流程配置）路由保持原样；
-  // 已配置的账号按其勾选列表增删路由（保留已有启停/优先级）。
-  const configured = accounts.filter((account) => account.exposed_models != null);
-  let routesUpdated = false;
-
-  if (configured.length > 0) {
-    const anchor = configured[0];
-    try {
-      const existingRoutes = await modelCommands.listRouteCandidates();
-      const nextRoutes = reconcileAccountRoutes(existingRoutes, accounts, presets);
-      if (routesDiffer(existingRoutes, nextRoutes)) {
-        await modelCommands.saveRouteCandidates(nextRoutes);
-        routesUpdated = true;
-      }
-    } catch (error) {
-      failures.push({
-        accountId: anchor.id,
-        accountName: anchor.name,
-        kind: "routes",
-        message: errorMessage(error),
-      });
-    }
-  }
-
   return {
     balanceRequested: operations.length > 0,
-    routesUpdated,
     failures,
   };
 }

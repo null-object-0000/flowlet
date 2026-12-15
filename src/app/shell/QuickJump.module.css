@@ -1,0 +1,52 @@
+.trigger, .search, .option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: var(--flowlet-radius-control);
+  color: var(--flowlet-color-text-secondary);
+}
+
+.trigger, .search {
+  background: var(--flowlet-color-surface);
+  border: 1px solid var(--flowlet-color-border-strong);
+  padding: 0 10px;
+}
+
+.trigger {
+  flex: none;
+  height: 34px;
+  margin: 12px 2px 4px;
+  font: inherit;
+  font-size: var(--flowlet-font-size-body-compact);
+  cursor: pointer;
+}
+
+.trigger:hover, .search:focus-within { border-color: var(--flowlet-color-primary); }
+.trigger kbd, .search kbd, .option kbd {
+  margin-left: auto;
+  font: inherit;
+  font-size: var(--flowlet-font-size-caption);
+  color: var(--flowlet-color-text-secondary);
+  white-space: nowrap;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0;
+  border: none;
+  outline: none;
+  color: var(--flowlet-color-text);
+  background: transparent;
+  font: inherit;
+}
+
+.list { margin-top: 12px; max-height: min(42vh, 360px); overflow-y: auto; }
+.option { padding: 9px 12px; color: var(--flowlet-color-text); cursor: pointer; }
+.option:hover { background: var(--flowlet-color-surface-muted); }
+.option[aria-selected="true"] { background: var(--flowlet-color-primary-soft); }
+.option span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 760px) { .trigger { display: none; } }
+.option small { display: block; color: var(--flowlet-color-text-secondary); font-size: var(--flowlet-font-size-caption); line-height: var(--flowlet-line-height-caption); text-overflow: ellipsis; overflow: hidden; }
+
+.trigger kbd { padding: 0 4px; border-radius: 4px; background: var(--flowlet-color-surface-muted); }

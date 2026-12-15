@@ -1,4 +1,5 @@
-import { Fragment, useMemo, useState } from "react";
+import { usePageMemory, usePageScroll } from "../../shared/ui/usePageMemory";
+import { Fragment, useMemo } from "react";
 import { Button, SideSheet, Tooltip } from "@douyinfe/semi-ui-19";
 import { IconExternalOpen } from "@douyinfe/semi-icons";
 import { useAppPreferences } from "../../app/preferences/AppPreferences";
@@ -46,14 +47,15 @@ const DIMENSION_OPTIONS: Array<{ value: ConsumptionDimension; label: string }> =
 ];
 
 export function UsageAnalysisPage() {
+  usePageScroll();
   const { language, t } = useAppPreferences();
   const refresh = useRefreshControl({ intervalMs: 30_000 });
-  const [timeRange, setTimeRange] = useState<TimeRangeValue>(() => weekRange());
-  const [dimension, setDimension] = useState<ConsumptionDimension>("model");
-  const [matrixMetric, setMatrixMetric] = useState<ConsumptionMetric>("tokens");
-  const [matrixExpanded, setMatrixExpanded] = useState(false);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [timeRange, setTimeRange] = usePageMemory<TimeRangeValue>("timeRange", () => weekRange());
+  const [dimension, setDimension] = usePageMemory<ConsumptionDimension>("dimension", "model");
+  const [matrixMetric, setMatrixMetric] = usePageMemory<ConsumptionMetric>("matrixMetric", "tokens");
+  const [matrixExpanded, setMatrixExpanded] = usePageMemory("matrixExpanded", false);
+  const [selectedKey, setSelectedKey] = usePageMemory<string | null>("selectedKey", null);
+  const [deviceId, setDeviceId] = usePageMemory<string | null>("deviceId", null);
   const summaryFilter = useMemo(() => ({ ...timeRange, groupBy: "day" as const }), [timeRange]);
   const { query } = useUsageSummary(summaryFilter, refresh.autoRefresh);
   const { modelCurrencyOf } = useModelPriceCurrencyLookup();
@@ -162,7 +164,8 @@ export function UsageAnalysisPage() {
         ) : null}
 
         {!loading && !query.isError && entries.length === 0 ? (
-          <div className={styles.state}><span>{t("当前周期暂无数据")}</span></div>
+          <div className={styles.state}><strong>{t("当前周期暂无数据")}</strong><span>{t("可扩大时间范围，或发起一次模型请求后刷新。")}</span>
+            <Button size="small" onClick={() => void query.refetch()}>{t("刷新")}</Button></div>
         ) : null}
 
         {!loading && !query.isError && entries.length > 0 ? (
@@ -203,7 +206,7 @@ export function UsageAnalysisPage() {
               rankToken: t("Token / 占比"),
               rankCost: t("预估费用"),
               matrixTitle: t("交叉归因矩阵"),
-              matrixSubtitle: matrixSubtitle,
+              matrixSubtitle: entries.length === 1 ? t("当前仅有一个对象，暂无横向对比") : matrixSubtitle,
               metricTokens: "Token",
               metricCost: t("预估费用"),
               selected: t("已选中"),

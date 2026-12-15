@@ -6,7 +6,7 @@
   gap: 11px;
   padding: 0 11px;
   border-radius: 9px;
-  color: var(--semi-color-text-0);
+  color: var(--flowlet-color-text-secondary);
   text-decoration: none;
   font-size: 14px;
   transition: color 140ms ease, background 140ms ease;
@@ -20,12 +20,13 @@
 }
 
 .link:hover {
-  background: var(--flowlet-color-surface-muted);
+  background: var(--flowlet-color-border);
+  color: var(--flowlet-color-text);
 }
 
 .active {
-  background: var(--semi-color-primary-light-default);
-  color: var(--semi-color-primary);
+  background: var(--flowlet-color-primary-soft);
+  color: var(--semi-color-primary-hover);
   font-weight: 650;
 }
 

@@ -341,6 +341,21 @@ export function mergeDefaultRoutes(
   return merged;
 }
 
+/** Reconcile explicit selections on save and startup. Keep legacy accounts
+ * untouched and retain existing route IDs, priority and disabled state. */
+export function reconcileSelectedRoutes(existing: JsonRow[], accounts: JsonRow[], channels: JsonRow[], append = true): JsonRow[] {
+  const byId = new Map(accounts.map(a => [a.id, a]));
+  const desired = mergeDefaultRoutes([], accounts, channels);
+  const allowed = new Set(desired.map(routeSignature));
+  const kept = existing.filter(route => {
+    const account = byId.get(route.account_id);
+    return account && (account.exposed_models == null || allowed.has(routeSignature(route)));
+  });
+  if (!append) return kept;
+  const present = new Set(kept.map(routeSignature));
+  return kept.concat(desired.filter(route => !present.has(routeSignature(route))));
+}
+
 // ─── RuntimeConfig（Node Host RuntimeConfigStore） ────────────────────────────────
 
 /**
@@ -524,7 +539,7 @@ export function loadRuntimeSnapshot(
         String(account.api_key ?? "").trim() !== "",
     );
   });
-  const mergedRoutes = mergeDefaultRoutes(cleanedRoutes, accounts, channels);
+  const mergedRoutes = reconcileSelectedRoutes(cleanedRoutes, accounts, channels);
   storage.saveRouteCandidates(mergedRoutes);
 
   const rules = storage.listRouteRules();
@@ -547,7 +562,7 @@ export function defaultLogCaptureConfig(): JsonRow {
     capture_res_headers: true,
     capture_res_body: true,
     max_body_bytes: 1024 * 1024,
-    redact_sensitive_headers: false,
+    redact_sensitive_headers: true,
     body_retention_days: 7,
     body_max_size_mb: 1024,
     body_prune_ratio: 0.1,

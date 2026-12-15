@@ -1,4 +1,4 @@
-.strip { height: 84px; flex: 0 0 auto; padding: 0 14px; display: grid; grid-template-columns: 190px 146px minmax(300px, 1fr) 260px; align-items: center; border: 1px solid var(--flowlet-color-border); border-radius: 13px; background: var(--flowlet-color-surface-strong, var(--flowlet-color-surface)); box-shadow: 0 6px 20px rgba(24, 39, 75, .055); }
+.strip { height: 84px; flex: 0 0 auto; padding: 0 14px; display: grid; grid-template-columns: 190px 146px minmax(300px, 1fr) 260px; align-items: center; border: 1px solid var(--flowlet-color-border); border-radius: var(--flowlet-radius-card); background: var(--flowlet-color-surface); box-shadow: var(--flowlet-shadow-card); }
 .cell { min-width: 0; height: 56px; display: flex; flex-direction: column; justify-content: center; }
 .cell + .cell { padding-left: 16px; border-left: 1px solid var(--flowlet-color-border); }
 .statusCompact { min-width: 0; height: 56px; display: flex; align-items: center; gap: 10px; }
@@ -12,16 +12,16 @@
 .tokenMetric:focus-visible { outline: 2px solid var(--flowlet-color-primary); outline-offset: 2px; }
 .tokenLabel, .tokenCellLabel, .accessLabel { color: var(--flowlet-color-text-tertiary); font-size: var(--flowlet-font-size-caption, 12px); line-height: var(--flowlet-line-height-caption, 16px); }
 .tokenLabel { margin-bottom: 5px; }
-.tokenValue { font-size: var(--flowlet-font-size-body-strong, 14px); font-weight: 740; line-height: var(--flowlet-line-height-body-strong, 20px); white-space: nowrap; }
+.tokenValue { font-size: var(--flowlet-font-size-body-strong, 14px); font-weight: 650; font-variant-numeric: tabular-nums; line-height: var(--flowlet-line-height-body-strong, 20px); white-space: nowrap; }
 .tokenUnit { margin-left: 3px; color: var(--flowlet-color-text-tertiary); font-size: var(--flowlet-font-size-caption, 12px); font-weight: 580; }
 .accessHead { min-width: 0; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
 .accessLabel { white-space: nowrap; }
 .protocolSwitch { height: 25px; padding: 3px; display: flex; gap: 2px; border-radius: 7px; background: var(--flowlet-color-surface-muted, var(--flowlet-color-surface-soft)); }
 .protocolBtn { height: 19px; padding: 0 8px; border: 0; border-radius: 5px; color: var(--flowlet-color-text-tertiary); background: transparent; font-size: var(--flowlet-font-size-caption, 12px); font-weight: 650; cursor: pointer; }
-.protocolBtnActive { color: var(--flowlet-color-text); background: var(--flowlet-color-surface-strong, var(--flowlet-color-surface)); box-shadow: 0 1px 4px rgba(25, 37, 62, .1); }
+.protocolBtnActive { color: var(--semi-color-primary-hover); background: var(--flowlet-color-surface-strong, var(--flowlet-color-surface)); box-shadow: 0 1px 4px rgba(25, 37, 62, .1); }
 .accessDetail { padding: 3px 0; display: inline-flex; align-items: center; border: 0; color: var(--flowlet-color-primary); background: transparent; font-size: var(--flowlet-font-size-caption, 12px); font-weight: 680; white-space: nowrap; cursor: pointer; }
 .inlineEndpoint, .tokenRow { min-width: 0; display: flex; align-items: center; gap: 5px; }
-.inlineCode { min-width: 0; height: 29px; padding: 0 9px; flex: 1; display: flex; align-items: center; overflow: hidden; border: 1px solid var(--flowlet-color-border-strong); border-radius: 7px; color: var(--flowlet-color-text-secondary); background: var(--flowlet-color-surface-muted, var(--flowlet-color-surface-soft)); font-family: var(--flowlet-font-family-mono, ui-monospace, monospace); font-size: var(--flowlet-font-size-code, 12px); text-overflow: ellipsis; white-space: nowrap; }
+.inlineCode { min-width: 0; height: 29px; padding: 0 9px; flex: 1; display: flex; align-items: center; overflow: hidden; border: 1px solid var(--flowlet-color-border); border-radius: 7px; color: var(--flowlet-color-text-secondary); background: var(--flowlet-color-surface-muted, var(--flowlet-color-surface-soft)); font-family: var(--flowlet-font-family-mono, ui-monospace, monospace); font-size: var(--flowlet-font-size-code, 12px); text-overflow: ellipsis; white-space: nowrap; }
 .iconBtn { width: 29px !important; height: 29px !important; min-width: 29px !important; padding: 0 !important; flex: none; display: grid !important; place-items: center; border: 0; border-radius: 7px; color: var(--flowlet-color-text-tertiary); background: transparent; cursor: pointer; }
 .iconBtn:hover { color: var(--flowlet-color-primary); background: var(--flowlet-color-surface-muted, var(--flowlet-color-surface-soft)); }
 .tokenCellLabel { margin-bottom: 8px; }
@@ -53,4 +53,25 @@
 @media (max-width: 760px) {
   .strip:not(.compact) { height: auto; padding: 12px 16px; gap: 12px; }
   .strip:not(.compact) .cell + .cell { padding-left: 0; padding-top: 12px; border-left: 0; border-top: 1px solid var(--flowlet-color-border); height: auto; min-height: 56px; }
+}
+
+@media (min-width: 761px) {
+  .strip:not(.compact) { height: 98px; padding-inline: 20px; }
+}
+.strip:not(.compact) .statusTitle { font-size: 20px; line-height: 26px; font-weight: 700; }
+.strip:not(.compact) .statusDot:not(.statusDotStopped) { background: var(--semi-color-success); box-shadow: 0 0 0 5px var(--semi-color-success-light-default); }
+.strip:not(.compact) .tokenValue { font-size: 23px; letter-spacing: -.03em; line-height: 26px; }
+.strip:not(.compact) .tokenUnit { letter-spacing: 0; margin-left: 5px; }
+.strip:not(.compact) .accessDetail:hover { text-decoration: underline; }
+@media (min-width: 761px) and (max-width: 1150px) {
+  .strip:not(.compact) { grid-template-columns: 19% 16% minmax(0, 1fr) 23%; padding-inline: 14px; }
+  .strip:not(.compact) .cell + .cell { padding-left: 8px; }
+  .strip:not(.compact) .accessHead { gap: 4px; }
+  .strip:not(.compact) .tokenValue { font-size: 18px; }
+  .strip:not(.compact) .tokenUnit { display: block; line-height: 14px; margin: 0; }
+}
+@media (min-width: 761px) and (max-width: 990px) {
+  .strip:not(.compact) { height: auto; grid-template-columns: 1fr 1fr; gap: 14px; padding-block: 16px; }
+  .strip:not(.compact) .cell:nth-child(3) { border: 0; padding: 0; }
+  .strip:not(.compact) .accessLabel { display: none; }
 }

@@ -331,6 +331,7 @@ Channel
 Flowlet 支持的模型（全局白名单，不按渠道区分）：
 
 ```text
+- gpt-6.3-astra
 - gpt-6.2-sol
 - gpt-6.2-astra
 - gpt-6.1-sol
@@ -374,6 +375,10 @@ Flowlet 支持的模型（全局白名单，不按渠道区分）：
 - nemotron-3.5-lightning
 - nemotron-3-super-120b-a12b
 - nemotron-3-ultra-550b-a55b
+- nemotron-3.5-super-vl
+- particle-1
+- flint-v1.1
+- gemma-4-26b-a4b-it
 ```
 
 这是 Flowlet **总共支持哪些模型**，单一事实源为仓库根目录 `model-catalog.json`；
@@ -388,7 +393,7 @@ Flowlet 支持的模型（全局白名单，不按渠道区分）：
 2. 编辑器展示 `/models` 返回的**全量**上游模型，白名单之外的模型展示但**禁用勾选**；
 3. 用户勾选要开放的上游模型资源 → 将 `/models` 返回的原始 ID 保存到
    `channel_accounts.exposed_models`；同一规范模型的多个上游 ID 可以分别勾选；
-4. 保存账号时前端按 `exposed_models` **对账**路由（删除取消勾选的、补齐新勾选的，
+4. 保存账号时 Node Host 在同一 SQLite 事务中写入账号并按 `exposed_models` **对账**路由（删除取消勾选的、补齐新勾选的，
    保留已有启停/优先级）。一个都不勾 → 该账号不开放任何模型。
 
 实际生成的路由 = 全局白名单（按规范模型判断）**∩ 最近一次 `/models` 返回的
@@ -411,7 +416,7 @@ Flowlet 支持的模型（全局白名单，不按渠道区分）：
 `channel_accounts.synced_models` 是候选池缓存和最近一次 `/models` 的来源凭据：
 记录最近一次拉取结果，既供编辑器预填，也参与已配置账号的路由生成校验。合并逻辑位于 `packages/flowlet-core/src/config/index.ts` 的
 `mergeDefaultRoutes` 与前端 `mergeDefaultRoutes`（只追加缺失路由，
-不覆盖用户已有状态；删除动作由前端 `reconcileAccountRoutes` 在保存时执行）。
+不覆盖用户已有状态；删除动作由 Node `reconcileSelectedRoutes` 在保存和启动时执行）。
 
 Qwen 是单渠道双资源模式：渠道级端点为按量付费地址；
 Token Plan 账号（sk-sp 前缀 Key）通过账号级 Base URL 覆盖接入套餐专属端点。
@@ -715,9 +720,9 @@ API Key 登录态（`auth_mode=apiKey`）没有订阅数据，会在前端被过
 
 必须注意：
 
-* 请求日志是否脱敏仅由 `log_capture.redact_sensitive_headers` 控制，当前默认关闭，用户可自行开启；
-* `redact_sensitive_headers = false` 时，SQLite 原样保存，UI 原样展示并复制 Header、Body 和错误信息，包括 API Key、Authorization、x-api-key、Cookie、Token 等字段；
-* `redact_sensitive_headers = true` 时，捕获层在落库前将受支持的敏感 Header 替换为 `[redacted]`，UI 直接展示并复制落库内容，不再二次脱敏；
+* 鉴权 Header 和 Cookie 在捕获前强制脱敏，读取历史详情时同样屏蔽，不回写历史文件；
+* `log_capture.redact_sensitive_headers` 默认开启，额外屏蔽转发 IP 与来源页。关闭不解除凭据保护；
+* 脱敏诊断只允许输出固定枚举与数值等安全字段，不得输出正文、原始错误、地址、账号与凭据；
 * 有路由候选时，每条 attempt 的请求日志必须从完成 URL、模型和鉴权改写后的最终上游 Request 捕获，并与同一次第三方调用的响应对应；不得用客户端入站报文代替上游请求报文；
 * 因输入模态不支持而在发起第三方请求前被过滤的候选，作为 `input_modality_*_unsupported` 非终态降级节点记录；因模型已开放但未声明支持当前请求协议而被过滤的候选，作为 `protocol_unsupported` 非终态降级节点记录（仅当该模型没有任何匹配候选时展示）；两者都必须保留候选渠道、账号和模型，但不得伪造 HTTP 状态、上游 URL 或上游请求/响应捕获；请求详情以“已跳过”区别于真实失败 attempt；
 * 请求和响应 Body 捕获必须明确受配置控制；

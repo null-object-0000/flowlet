@@ -35,7 +35,7 @@ vi.mock("../../features/request-logs/useRequestLogs", () => ({
   useRequestLogActions: () => ({ cleanup: { mutateAsync: mocks.cleanup, isPending: false } }),
 }));
 
-import { RequestLogsPage } from "./RequestLogsPage";
+import { RequestLogsPage, linkedFilter } from "./RequestLogsPage";
 
 /** `flowlet-pro` 是已移除的旧聚合对外模型名，保留为历史日志样例：
  *  历史日志中的原值必须按原样展示，不做名字映射。 */
@@ -359,4 +359,30 @@ describe("RequestLogsPage", () => {
     expect(screen.queryByRole("button", { name: "复制会话 ID" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /查看会话/ })).not.toBeInTheDocument();
   });
+});
+
+it("keeps the original page order and active tab while stepping through requests", async () => {
+  const user = userEvent.setup();
+  const second = { ...row, id: "second", request_id: "request-second" };
+  const page = mocks.useLogs();
+  mocks.useLogs.mockReturnValue({ ...page, data: { ...page.data, rows: [row, second], total: 2 } });
+  const { rerender } = render(<RequestLogsPage />);
+  await user.click(screen.getByRole("button", { name: "查看请求 " + row.request_id }));
+  expect(screen.getByRole("button", { name: "上一条请求" })).toBeDisabled();
+  await user.click(screen.getByRole("tab", { name: "性能" }));
+  mocks.useLogs.mockReturnValue(page);
+  rerender(<RequestLogsPage />);
+  await user.click(screen.getByRole("button", { name: "下一条请求" }));
+  expect(mocks.useDetail).toHaveBeenLastCalledWith(second.request_id);
+  expect(screen.getByRole("tab", { name: "性能" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("button", { name: "下一条请求" })).toBeDisabled();
+  await user.keyboard("{ArrowUp}");
+  expect(mocks.useDetail).toHaveBeenLastCalledWith(row.request_id);
+});
+
+it("links model aliases by canonical identity and limits cost drill-down to the selected range", () => {
+  expect(linkedFilter("?model=deepseek-v4.1-flash")).toMatchObject({ model: "deepseek-v4.1-flash", modelKind: "canonical", timeRange: "all" });
+  const range = { startAt: "2026-12-01T00:00:00.000Z", endAt: "2026-12-02T00:00:00.000Z" };
+  expect(linkedFilter(new URLSearchParams(range).toString())).toMatchObject({ ...range, timeRange: "all" });
+  expect(linkedFilter("?startAt=bad&endAt=bad").startAt).toBe("");
 });

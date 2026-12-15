@@ -149,3 +149,12 @@
   .cardHeader { align-items: flex-start; flex-direction: column; }
   .dimensionTabs { width: 100%; overflow-x: auto; }
 }
+
+@media (min-width: 1000px) {
+  .body[data-sparse="true"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .body[data-sparse="true"] .rankPane { border-right: 0; border-bottom: 1px solid var(--flowlet-color-border); }
+  .body[data-sparse="true"] .rankRow { min-height: 44px; }
+}
+
+.breakdown { display:grid;gap:8px;align-content:start;overflow:auto;padding:6px 0;grid-row:2 / 4 }
+.breakdown > div { display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:12px;background:var(--semi-color-fill-0);border-radius:8px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere }

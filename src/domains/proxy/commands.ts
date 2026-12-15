@@ -27,6 +27,7 @@ function mapProxyError(err: unknown, fallbackCode: string): AppError {
 }
 
 export const proxyCommands = {
+  probe: (protocol: "openai" | "anthropic") => invokeCommand<string[]>("probe_proxy_models", { protocol }),
   status: (): Promise<ProxyStatus> => invokeCommand<ProxyStatus>("proxy_status"),
 
   start: (): Promise<void> =>

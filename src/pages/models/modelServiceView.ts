@@ -1,3 +1,4 @@
+import { usableRoute } from "../../domains/model/availability";
 import type { ChannelAccount } from "../../domains/account/types";
 import {
   canonicalModelId,
@@ -71,7 +72,7 @@ export function buildModelServiceItems(
     current.item.routes.push(route);
     if (route.enabled) current.item.enabled = true;
     const account = accountById.get(route.account_id);
-    if (account && account.enabled && account.api_key.trim() && account.credential_status !== "invalid_key") {
+    if (account && usableRoute(route, account, channelById.get(route.channel_id))) {
       current.item.available = true;
       current.accountIds.add(account.id);
     }

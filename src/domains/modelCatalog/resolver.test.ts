@@ -175,26 +175,29 @@ describe("resolveModelSpecification", () => {
     expect(resolved?.limits.contextTokens).toBe(900_000);
   });
 
-  it("resolves NVIDIA free model capabilities from the OpenRouter models.dev catalog", () => {
-    const resolved = resolveModelSpecification(
-      makeCatalog(),
-      makeModelsDevCatalog(),
-      "openrouter",
-      "nvidia/nemotron-3.5-lightning:free",
-    );
-    expect(resolved).toMatchObject({
-      specificationSource: "models.dev",
-      modelId: "nvidia/nemotron-3.5-lightning:free",
-      limits: { contextTokens: 1_000_000, maxOutputTokens: 65_536 },
-      capabilities: {
-        thinking: true,
-        toolCalls: true,
-        jsonOutput: false,
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-      },
-    });
-  });
+  it.each(["nvidia/nemotron-3.5-lightning:free", "nemotron-3.5-lightning"])(
+    "resolves %s when the OpenRouter catalog only has the free variant",
+    (model) => {
+      const resolved = resolveModelSpecification(
+        makeCatalog(),
+        makeModelsDevCatalog(),
+        "openrouter",
+        model,
+      );
+      expect(resolved).toMatchObject({
+        specificationSource: "models.dev",
+        modelId: "nvidia/nemotron-3.5-lightning:free",
+        limits: { contextTokens: 1_000_000, maxOutputTokens: 65_536 },
+        capabilities: {
+          thinking: true,
+          toolCalls: true,
+          jsonOutput: false,
+          inputModalities: ["text"],
+          outputModalities: ["text"],
+        },
+      });
+    },
+  );
 
   it("returns null when neither catalog contains the model", () => {
     expect(resolveModelSpecification(

@@ -704,7 +704,7 @@ route_reason
 
 ### 10.2 安全日志模式
 
-记录请求/响应摘要；是否脱敏由 `log_capture.redact_sensitive_headers` 决定：
+记录请求/响应摘要；鉴权头与 Cookie 始终脱敏，额外隐私字段由 `log_capture.redact_sensitive_headers` 控制：
 
 ```text
 prompt 摘要
@@ -736,7 +736,7 @@ stream chunks
 完整日志支持：
 
 ```text
-可配置的敏感 Header 捕获层脱敏
+鉴权 Header 强制脱敏，可选隐藏转发 IP 和来源页
 最大单条日志大小
 日志保留天数
 自动清理

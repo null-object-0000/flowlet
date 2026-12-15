@@ -1,3 +1,4 @@
+import { usePageMemory, usePageScroll } from "../../shared/ui/usePageMemory";
 import { IconChevronRight } from "@douyinfe/semi-icons";
 import { Button, Pagination, SideSheet } from "@douyinfe/semi-ui-19";
 import { useMemo, useState } from "react";
@@ -40,14 +41,19 @@ import {
 import styles from "./UsageCostPage.module.css";
 
 export function UsageCostPage() {
+  usePageScroll();
+  const openLogs = (range: { startAt: string; endAt: string } | null) => {
+    if (range) window.location.hash = "/logs?" + new URLSearchParams(range);
+  };
   const { language, t } = useAppPreferences();
   const refresh = useRefreshControl({ intervalMs: 30_000 });
-  const [deviceId, setDeviceId] = useState<string | null>(null);
-  const [period, setPeriod] = useState<UsagePeriod>(DEFAULT_USAGE_PERIOD);
-  const [periodOffset, setPeriodOffset] = useState(0);
-  const [heatmapMetric, setHeatmapMetric] = useState<UsageHeatmapMetric>("tokens");
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [selectedHour, setSelectedHour] = useState<string | null>(null);
+  const [deviceId, setDeviceId] = usePageMemory<string | null>("deviceId", null);
+  const [period, setPeriod] = usePageMemory<UsagePeriod>("period", DEFAULT_USAGE_PERIOD);
+  const [periodOffset, setPeriodOffset] = usePageMemory("periodOffset", 0);
+  const [heatmapMetric, setHeatmapMetric] = usePageMemory<UsageHeatmapMetric>("heatmapMetric", "tokens");
+  const [selectedDate, setSelectedDate] = usePageMemory<string | null>("selectedDate", null);
+  const [selectedHour, setSelectedHour] = usePageMemory<string | null>("selectedHour", null);
+  const [detailMode, setDetailMode] = useState<"unknown" | "all" | "error">("unknown");
   const [unknownRequestsOpen, setUnknownRequestsOpen] = useState(false);
   const [unknownRequestsScope, setUnknownRequestsScope] = useState<"period" | "selected">("selected");
   const [unknownRequestsPage, setUnknownRequestsPage] = useState(1);
@@ -232,8 +238,9 @@ export function UsageCostPage() {
     pageSize: 8,
     startAt: unknownRequestLogRange?.startAt ?? "",
     endAt: unknownRequestLogRange?.endAt ?? "",
-    tokenStatus: "unknown" as const,
-  }), [unknownRequestLogRange, unknownRequestsPage]);
+    tokenStatus: detailMode === "unknown" ? "unknown" as const : "all" as const,
+    status: detailMode === "error" ? "error" as const : "all" as const,
+  }), [unknownRequestLogRange, unknownRequestsPage, detailMode]);
   const unknownRequestLogs = useRequestLogs(
     unknownRequestFilter,
     false,
@@ -288,6 +295,8 @@ export function UsageCostPage() {
       ? t("按固定汇率 1 USD = {rate} CNY 折算", { rate: costConfig.usd_to_cny_rate })
       : t("未启用汇率折算，仅计入目标币种");
     return {
+      expandable: canReadRequestDetails,
+      title: t("查看该时段的本机代理请求"),
       hint: t("Flowlet {flowlet} · 原生 {native}", { flowlet, native }),
       tooltip: <div className={styles.costTooltip}>
         <strong>{t("费用折算对账")}</strong>
@@ -302,7 +311,8 @@ export function UsageCostPage() {
     };
   };
 
-  const openUnknownRequests = (scope: "period" | "selected") => {
+  const openUnknownRequests = (scope: "period" | "selected", mode: "all" | "unknown" = "unknown") => {
+    setDetailMode(mode);
     setUnknownRequestsScope(scope);
     setUnknownRequestsPage(1);
     setUnknownRequestsOpen(true);
@@ -337,7 +347,7 @@ export function UsageCostPage() {
       unknownValue: formatConfidence(value.unknownShare),
       notice: value.unknownCount > 0
         ? t("{count} 次请求暂未识别 Token，可在数据完整性检查中尝试修复。", { count: formatInteger(value.unknownCount, language) })
-        : t("当前范围内所有请求均包含可统计 Token；来源级评分将在同步数据支持后进一步细分。"),
+        : t("当前范围内所有请求均包含可统计 Token。"),
       noticeActionable: value.unknownCount > 0,
       ariaLabel: t("Token 已识别 {score}", { score: scoreLabel }),
     };
@@ -441,6 +451,7 @@ export function UsageCostPage() {
             nextDisabled={periodOffset === 0}
           />
         </TimeScopeControl>
+        <Button size="small" onClick={() => openUnknownRequests(selectedLogRange ? "selected" : "period", "all")}>{t("时段明细")}</Button>
         <RefreshControl
           autoRefresh={refresh.autoRefresh}
           onToggleAutoRefresh={refresh.toggleAutoRefresh}
@@ -477,8 +488,8 @@ export function UsageCostPage() {
         }}
         onMetricChange={setHeatmapMetric}
         onSelect={(key) => period === "month" ? setSelectedDate(key) : setSelectedHour(key)}
-        onStatClick={() => setTokenDetailsScope("period")}
-        onDetailMetricClick={() => setTokenDetailsScope("selected")}
+        onStatClick={key => key === "cost" ? openLogs(periodLogRange) : setTokenDetailsScope("period")}
+        onDetailMetricClick={key => key === "cost" ? openLogs(selectedLogRange) : setTokenDetailsScope("selected")}
         onConfidenceNotice={openUnknownRequests}
       />
 
@@ -493,7 +504,7 @@ export function UsageCostPage() {
       />
 
       <SideSheet
-        title={t("未识别 Token 的请求")}
+        title={t(detailMode === "unknown" ? "未识别 Token 的请求" : "时段明细")}
         visible={unknownRequestsOpen && selectedRequestId == null}
         onCancel={() => setUnknownRequestsOpen(false)}
         width={DETAIL_SHEET_WIDTH}
@@ -507,9 +518,13 @@ export function UsageCostPage() {
             <span>{deviceId == null
               ? t("全部设备的聚合用量中，仅本机保存了可展开的原始请求日志。")
               : canReadRequestDetails
-                ? t("以下为当前设备在该时间段内尚未识别 Token 的请求。")
+                ? t(detailMode === "unknown" ? "以下为当前设备在该时间段内尚未识别 Token 的请求。" : "仅显示本机代理请求，包含失败记录。")
                 : t("同步设备只包含聚合快照，不包含原始请求日志；请在来源设备上查看明细。")}</span>
           </div>
+          {canReadRequestDetails && detailMode !== "unknown" && <div className={styles.unknownRequestsIntro}>
+            <div>{(["all", "error"] as const).map(mode => <Button key={mode} size="small" theme={mode === detailMode ? "solid" : "borderless"} onClick={() => { setUnknownRequestsPage(1); setDetailMode(mode); }}>{t(mode === "all" ? "全部请求" : "失败请求")}</Button>)}</div>
+            {unknownRequestLogs.data && <strong>{unknownRequestLogs.data.total} {t("次请求")} · {unknownRequestLogs.data.summary.knownTokens.toLocaleString()} Token · {unknownRequestLogs.data.summary.errorCount} {t("次失败")}</strong>}
+          </div>}
           {!canReadRequestDetails ? (
             <div className={styles.unknownRequestsState}>
               <strong>{t("此设备没有可读取的请求明细")}</strong>
@@ -523,14 +538,14 @@ export function UsageCostPage() {
             </div>
           ) : (
             <>
-              <div className={styles.unknownRequestList} aria-label={t("未识别 Token 的请求列表")}>
+              <div className={styles.unknownRequestList} aria-label={t(detailMode === "unknown" ? "未识别 Token 的请求列表" : "时段明细")}>
                 {unknownRequestLogs.isLoading ? (
                   <div className={styles.unknownRequestsState}><span>{t("正在加载请求明细…")}</span></div>
                 ) : null}
                 {!unknownRequestLogs.isLoading && (unknownRequestLogs.data?.rows.length ?? 0) === 0 ? (
                   <div className={styles.unknownRequestsState}>
-                    <strong>{t("没有找到未识别 Token 的本机请求")}</strong>
-                    <span>{t("数据可能已被完整性检查修复，或未识别请求来自其他同步设备。")}</span>
+                    <strong>{t(detailMode === "unknown" ? "没有找到未识别 Token 的本机请求" : "该时段没有匹配的请求")}</strong>
+                    {detailMode === "unknown" && <span>{t("数据可能已被完整性检查修复，或未识别请求来自其他同步设备。")}</span>}
                   </div>
                 ) : null}
                 {!unknownRequestLogs.isLoading ? unknownRequestLogs.data?.rows.map((row) => (

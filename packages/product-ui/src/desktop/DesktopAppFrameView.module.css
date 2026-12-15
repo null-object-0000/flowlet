@@ -37,3 +37,9 @@
   .embedded .navItem { width: auto; min-height: 34px; flex: none; padding: 0 10px; }
   .embedded .content { height: 566px; padding: 12px; }
 }
+
+.shell:not(.embedded) .sidebar {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--flowlet-color-border-strong) transparent;
+}

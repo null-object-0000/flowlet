@@ -312,7 +312,7 @@ const ACCOUNT_CREDENTIAL_INVALID_KEY = "invalid_key";
  * Node Host save_channel_accounts：全量替换；同一账号未改 key 且原状态 invalid_key 时保留
  * invalid_key（否则重置 healthy 并清空 last_error），并同步 workspace 链接/defaults。
  */
-export function saveChannelAccounts(db: DatabaseSync, accounts: JsonRow[]): void {
+export function saveChannelAccounts(db: DatabaseSync, accounts: JsonRow[], routes?: JsonRow[]): void {
   db.exec("BEGIN");
   try {
     const previous = new Map<string, { apiKey: string; status: string }>();
@@ -414,6 +414,7 @@ export function saveChannelAccounts(db: DatabaseSync, accounts: JsonRow[]): void
         );
       }
     }
+    if (routes) saveRouteCandidates(db, routes);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
@@ -616,7 +617,7 @@ export function listRouteCandidates(db: DatabaseSync): JsonRow[] {
 }
 
 export function saveRouteCandidates(db: DatabaseSync, routes: JsonRow[]): void {
-  db.exec("BEGIN");
+  db.exec("SAVEPOINT route_write");
   try {
     db.exec("DELETE FROM virtual_model_routes");
     const insert = db.prepare(
@@ -639,9 +640,9 @@ export function saveRouteCandidates(db: DatabaseSync, routes: JsonRow[]): void {
         String(route.updated_at ?? ""),
       );
     }
-    db.exec("COMMIT");
+    db.exec("RELEASE route_write");
   } catch (error) {
-    db.exec("ROLLBACK");
+    db.exec("ROLLBACK TO route_write; RELEASE route_write");
     throw error;
   }
 }

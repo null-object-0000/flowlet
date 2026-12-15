@@ -16,8 +16,7 @@ import { mergeDefaultRoutes, modelCommands, reconcileAccountRoutes, routesDiffer
 afterEach(() => invokeMock.mockReset());
 
 describe("upstream resource selection", () => {
-  it("routes the Friday 1017 snapshot under the V4.1 identity while preserving its upstream ID", () => {
-    const upstreamId = "deepseek-v4.1-flash-1017";
+  it.each(["deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1214"])("routes %s under the V4.1 identity while preserving its upstream ID", (upstreamId) => {
     const account = {
       id: "account-friday",
       channel_id: "custom",

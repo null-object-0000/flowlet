@@ -66,9 +66,4 @@ button.detailMetric { border: 0; color: inherit; background: transparent; font: 
 @container (min-width: 700px) { .detailWithConfidence .detailMetrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }.detailWithConfidence .detailMetric { border-top: 0; border-right: 1px solid var(--flowlet-color-border); }.detailWithConfidence .detailMetric:last-child { border-right: 0; }.selectedConfidenceBreakdown { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; } }
 @media (max-width: 920px) { .page { grid-template-columns: 586px minmax(0, 1fr); } }
 
-.stat { --accent: var(--flowlet-color-primary); background: linear-gradient(125deg, color-mix(in srgb, var(--accent) 9%, transparent), transparent 85%), var(--flowlet-color-surface); }
-.stat:nth-child(2) { --accent: #8964ef; }
-.stat:nth-child(3) { --accent: #0cb58a; }
-.stat:nth-child(4) { --accent: #f59b30; }
-.stat span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 3px; background: var(--accent); margin-right: 7px; }
 .stat strong { font-size: 25px; letter-spacing: -.03em; }

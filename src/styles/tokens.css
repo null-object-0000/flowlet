@@ -2,6 +2,7 @@
    These are the only global custom properties. Page / feature / component
    visual details belong in co-located CSS Modules, not here. */
 
+html body[theme-mode="light"],
 :root {
   --flowlet-font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Microsoft YaHei UI", "Segoe UI", "PingFang SC", system-ui, sans-serif;
   --flowlet-font-family-mono: "Cascadia Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
@@ -23,34 +24,34 @@
   --flowlet-line-height-code: 18px;
 
   /* Global visual language — shared by every page and feature. */
-  --flowlet-color-app-bg: #edf1f8;
-  --flowlet-color-page: #edf1f8;
-  --flowlet-color-main-bg: #edf1f8;
-  --flowlet-color-sidebar-bg: #101a32;
+  --flowlet-color-app-bg: #f7f8fa;
+  --flowlet-color-page: #f7f8fa;
+  --flowlet-color-main-bg: #f7f8fa;
+  --flowlet-color-sidebar-bg: #f0f1f4;
   --flowlet-color-surface: #fff;
-  --flowlet-color-surface-strong: #fafbfc;
-  --flowlet-color-surface-muted: #f3f5f7;
-  --flowlet-color-border: rgba(33, 45, 66, 0.09);
-  --flowlet-color-border-strong: rgba(33, 45, 66, 0.14);
-  --flowlet-color-text: #111d35;
+  --flowlet-color-surface-strong: #fafafb;
+  --flowlet-color-surface-muted: #f3f4f6;
+  --flowlet-color-border: rgba(34, 35, 45, 0.09);
+  --flowlet-color-border-strong: rgba(34, 35, 45, 0.14);
+  --flowlet-color-text: #191b21;
   --flowlet-color-text-primary: var(--flowlet-color-text);
-  --flowlet-color-text-secondary: #4f5a6b;
-  --flowlet-color-text-tertiary: #586781;
-  --flowlet-color-text-disabled: #8a93a2;
-  --flowlet-color-primary: #2059df;
-  --flowlet-color-primary-soft: rgba(23, 105, 255, 0.09);
-  --flowlet-color-success: #098357;
-  --flowlet-color-code-bg: #edf3ff;
-  --flowlet-color-code-text: #0759d6;
+  --flowlet-color-text-secondary: #515561;
+  --flowlet-color-text-tertiary: #656a78;
+  --flowlet-color-text-disabled: #888d99;
+  --flowlet-color-primary: #5b5bd6;
+  --flowlet-color-primary-soft: rgba(91, 91, 214, 0.09);
+  --flowlet-color-success: #08765b;
+  --flowlet-color-code-bg: #f0effd;
+  --flowlet-color-code-text: #4949bb;
   --flowlet-color-warning-surface: #fff8ec;
   --flowlet-color-warning-border: #f3dfb3;
   --flowlet-color-warning-text: #6f4a14;
   --flowlet-color-warning-strong: #7a4a0c;
-  --flowlet-color-shell-glow: rgba(220, 228, 240, 0.3);
+  --flowlet-color-shell-glow: transparent;
   --flowlet-radius-control: 8px;
   --flowlet-radius-card: 16px;
   --flowlet-radius-dialog: 18px;
-  --flowlet-shadow-card: 0 1px 2px #11255008, 0 6px 20px #11255009;
+  --flowlet-shadow-card: 0 1px 2px #191b2108, 0 4px 12px #191b2104;
   --flowlet-shadow-floating: 0 24px 70px rgba(22, 34, 58, 0.2);
   --flowlet-card-padding: 16px;
   --flowlet-control-height: 36px;
@@ -71,13 +72,16 @@
 
   /* Semi semantic tokens. Keep component behavior, replace its visual system. */
   --semi-color-primary: var(--flowlet-color-primary);
-  --semi-color-primary-hover: #0d5dec;
-  --semi-color-primary-active: #064fc8;
-  --semi-color-primary-light-default: rgba(23, 105, 255, 0.09);
-  --semi-color-primary-light-hover: rgba(23, 105, 255, 0.13);
-  --semi-color-primary-light-active: rgba(23, 105, 255, 0.17);
+  --semi-color-link: var(--flowlet-color-primary);
+  --semi-color-link-hover: var(--semi-color-primary-hover);
+  --semi-color-link-active: var(--semi-color-primary-active);
+  --semi-color-primary-hover: #5050c4;
+  --semi-color-primary-active: #4242ab;
+  --semi-color-primary-light-default: rgba(91, 91, 214, 0.09);
+  --semi-color-primary-light-hover: rgba(91, 91, 214, 0.13);
+  --semi-color-primary-light-active: rgba(91, 91, 214, 0.17);
   --semi-color-success: var(--flowlet-color-success);
-  --semi-color-success-light-default: #e9f7ed;
+  --semi-color-success-light-default: #e6f6f0;
   --semi-color-border: var(--flowlet-color-border);
   --semi-color-text-0: var(--flowlet-color-text);
   --semi-color-text-1: var(--flowlet-color-text-secondary);
@@ -87,8 +91,8 @@
   --semi-color-bg-0: var(--flowlet-color-surface);
   --semi-color-bg-1: var(--flowlet-color-surface);
   --semi-color-bg-2: var(--flowlet-color-surface);
-  --semi-color-fill-0: #f1f3f7;
-  --semi-color-fill-1: #e9edf3;
+  --semi-color-fill-0: #f1f2f4;
+  --semi-color-fill-1: #e8e9ed;
   --semi-shadow-elevated: var(--flowlet-shadow-floating);
   --semi-border-radius-extra-small: 5px;
   --semi-border-radius-small: 6px;
@@ -96,41 +100,44 @@
   --semi-border-radius-large: var(--flowlet-radius-card);
 }
 
-body[theme-mode="dark"] {
-  --flowlet-color-app-bg: #111722;
-  --flowlet-color-page: #111722;
-  --flowlet-color-main-bg: rgba(17, 23, 34, 0.96);
-  --flowlet-color-sidebar-bg: #0b1223;
-  --flowlet-color-surface: rgba(27, 36, 50, 0.92);
-  --flowlet-color-surface-strong: #202a3a;
-  --flowlet-color-surface-muted: #182130;
-  --flowlet-color-border: rgba(222, 231, 245, 0.09);
-  --flowlet-color-border-strong: rgba(222, 231, 245, 0.16);
-  --flowlet-color-text: #f0f4fa;
-  --flowlet-color-text-secondary: #aeb9c9;
-  --flowlet-color-text-tertiary: #98a6b8;
-  --flowlet-color-text-disabled: #6f7c8e;
-  --flowlet-color-primary: #4d8dff;
-  --flowlet-color-primary-soft: rgba(77, 141, 255, 0.14);
-  --flowlet-color-success: #56dfae;
-  --flowlet-color-code-bg: #131d2c;
-  --flowlet-color-code-text: #8cb7ff;
+html body[theme-mode="dark"] {
+  --flowlet-color-app-bg: #151619;
+  --flowlet-color-page: #151619;
+  --flowlet-color-main-bg: #151619;
+  --flowlet-color-sidebar-bg: #191a1e;
+  --flowlet-color-surface: #202126;
+  --flowlet-color-surface-strong: #27282e;
+  --flowlet-color-surface-muted: #2b2c32;
+  --flowlet-color-border: rgba(234, 234, 240, 0.09);
+  --flowlet-color-border-strong: rgba(234, 234, 240, 0.16);
+  --flowlet-color-text: #f2f2f5;
+  --flowlet-color-text-secondary: #c1c2cc;
+  --flowlet-color-text-tertiary: #a3a5b2;
+  --flowlet-color-text-disabled: #797b87;
+  --flowlet-color-primary: #aaa6ff;
+  --flowlet-color-primary-soft: rgba(170, 166, 255, 0.14);
+  --flowlet-color-success: #5acdaa;
+  --flowlet-color-code-bg: #302e45;
+  --flowlet-color-code-text: #c2bfff;
   --flowlet-color-warning-surface: rgba(181, 123, 32, 0.13);
   --flowlet-color-warning-border: rgba(235, 177, 76, 0.3);
   --flowlet-color-warning-text: #e8c582;
   --flowlet-color-warning-strong: #ffd78b;
-  --flowlet-color-shell-glow: rgba(45, 91, 160, 0.18);
+  --flowlet-color-shell-glow: transparent;
   --flowlet-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.12);
   --flowlet-shadow-floating: 0 28px 80px rgba(0, 0, 0, 0.5);
 
   --semi-color-primary: var(--flowlet-color-primary);
-  --semi-color-primary-hover: #72a5ff;
-  --semi-color-primary-active: #3379ef;
-  --semi-color-primary-light-default: rgba(77, 141, 255, 0.14);
-  --semi-color-primary-light-hover: rgba(77, 141, 255, 0.2);
-  --semi-color-primary-light-active: rgba(77, 141, 255, 0.26);
+  --semi-color-link: var(--flowlet-color-primary);
+  --semi-color-link-hover: var(--semi-color-primary-hover);
+  --semi-color-link-active: var(--semi-color-primary-active);
+  --semi-color-primary-hover: #bcbaff;
+  --semi-color-primary-active: #938ef2;
+  --semi-color-primary-light-default: rgba(170, 166, 255, 0.14);
+  --semi-color-primary-light-hover: rgba(170, 166, 255, 0.2);
+  --semi-color-primary-light-active: rgba(170, 166, 255, 0.26);
   --semi-color-success: var(--flowlet-color-success);
-  --semi-color-success-light-default: rgba(79, 190, 104, 0.14);
+  --semi-color-success-light-default: rgba(90, 205, 170, 0.14);
   --semi-color-border: var(--flowlet-color-border);
   --semi-color-text-0: var(--flowlet-color-text);
   --semi-color-text-1: var(--flowlet-color-text-secondary);
@@ -140,8 +147,8 @@ body[theme-mode="dark"] {
   --semi-color-bg-0: var(--flowlet-color-surface);
   --semi-color-bg-1: var(--flowlet-color-surface);
   --semi-color-bg-2: var(--flowlet-color-surface-strong);
-  --semi-color-fill-0: #202b3b;
-  --semi-color-fill-1: #293548;
+  --semi-color-fill-0: #2b2c32;
+  --semi-color-fill-1: #34353d;
   --semi-shadow-elevated: var(--flowlet-shadow-floating);
 }
 

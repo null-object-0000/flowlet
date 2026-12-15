@@ -59,19 +59,9 @@ button.rowMain { cursor: pointer; }
 .grid { gap: 14px; }
 .header { min-height: 30px; flex-wrap: wrap; row-gap: 4px; }
 .title { font-weight: 720; gap: 8px; }
-.title::before {
-  content: "";
-  width: 4px;
-  height: 17px;
-  flex: none;
-  border-radius: 4px;
-  background: var(--flowlet-color-primary);
-}
-.grid > div:nth-child(2) .title::before { background: #8964ef; }
-.grid > div:nth-child(3) .title::before { background: #12b096; }
-.title em { border-radius: 20px; background: var(--semi-color-primary-light-default); color: var(--flowlet-color-primary); }
+.title em { border-radius: 20px; background: var(--flowlet-color-surface-muted); color: var(--flowlet-color-text-secondary); }
 .row, .agentRow { transition: background-color 140ms ease; }
-.row:hover, .agentRow:hover { background: var(--semi-color-primary-light-default); }
+.row:hover, .agentRow:hover { background: var(--flowlet-color-surface-muted); }
 .accounts .trailing:not(:has(> *)) {
   color: var(--flowlet-color-success);
   background: color-mix(in srgb, currentColor 10%, transparent);

@@ -77,11 +77,6 @@
 
 .webShell[data-desktop="false"] { --flowlet-shell-top: 20px; }
 .webShell { --flowlet-shell-inline: clamp(16px, 1.5vw, 28px); }
-.login {
-  background: radial-gradient(ellipse at 10% 10%, #2453b7, transparent 64%), #101a32;
-}
-.loginIntro, .loginIntro h1 { color: white; }
-.loginIntro :is(p, small), .loginIntro > span { color: #c6dbff; }
 .endpoints { height: 100%; overflow: auto; scrollbar-width: thin; }
 .endpoint {
   display: grid;

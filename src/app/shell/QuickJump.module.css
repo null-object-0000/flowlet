@@ -49,6 +49,4 @@
 @media (max-width: 760px) { .trigger { display: none; } }
 .option small { display: block; color: var(--flowlet-color-text-secondary); font-size: var(--flowlet-font-size-caption); line-height: var(--flowlet-line-height-caption); text-overflow: ellipsis; overflow: hidden; }
 
-.trigger { color: #d9e4ff; background: #ffffff0d; border-color: #ffffff26; }
-.trigger:hover { background: #ffffff17; border-color: #ffffff45; }
-.trigger kbd { color: #c6d5f0; padding: 0 4px; border-radius: 4px; background: #ffffff12; }
+.trigger kbd { padding: 0 4px; border-radius: 4px; background: var(--flowlet-color-surface-muted); }

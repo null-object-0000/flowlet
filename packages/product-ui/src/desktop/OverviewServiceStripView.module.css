@@ -1,4 +1,4 @@
-.strip { height: 84px; flex: 0 0 auto; padding: 0 14px; display: grid; grid-template-columns: 190px 146px minmax(300px, 1fr) 260px; align-items: center; border: 1px solid var(--flowlet-color-border); border-radius: var(--flowlet-radius-card); background: var(--flowlet-color-surface-strong, var(--flowlet-color-surface)); box-shadow: var(--flowlet-shadow-card); }
+.strip { height: 84px; flex: 0 0 auto; padding: 0 14px; display: grid; grid-template-columns: 190px 146px minmax(300px, 1fr) 260px; align-items: center; border: 1px solid var(--flowlet-color-border); border-radius: var(--flowlet-radius-card); background: var(--flowlet-color-surface); box-shadow: var(--flowlet-shadow-card); }
 .cell { min-width: 0; height: 56px; display: flex; flex-direction: column; justify-content: center; }
 .cell + .cell { padding-left: 16px; border-left: 1px solid var(--flowlet-color-border); }
 .statusCompact { min-width: 0; height: 56px; display: flex; align-items: center; gap: 10px; }
@@ -18,7 +18,7 @@
 .accessLabel { white-space: nowrap; }
 .protocolSwitch { height: 25px; padding: 3px; display: flex; gap: 2px; border-radius: 7px; background: var(--flowlet-color-surface-muted, var(--flowlet-color-surface-soft)); }
 .protocolBtn { height: 19px; padding: 0 8px; border: 0; border-radius: 5px; color: var(--flowlet-color-text-tertiary); background: transparent; font-size: var(--flowlet-font-size-caption, 12px); font-weight: 650; cursor: pointer; }
-.protocolBtnActive { color: var(--flowlet-color-text); background: var(--flowlet-color-surface-strong, var(--flowlet-color-surface)); box-shadow: 0 1px 4px rgba(25, 37, 62, .1); }
+.protocolBtnActive { color: var(--semi-color-primary-hover); background: var(--flowlet-color-surface-strong, var(--flowlet-color-surface)); box-shadow: 0 1px 4px rgba(25, 37, 62, .1); }
 .accessDetail { padding: 3px 0; display: inline-flex; align-items: center; border: 0; color: var(--flowlet-color-primary); background: transparent; font-size: var(--flowlet-font-size-caption, 12px); font-weight: 680; white-space: nowrap; cursor: pointer; }
 .inlineEndpoint, .tokenRow { min-width: 0; display: flex; align-items: center; gap: 5px; }
 .inlineCode { min-width: 0; height: 29px; padding: 0 9px; flex: 1; display: flex; align-items: center; overflow: hidden; border: 1px solid var(--flowlet-color-border); border-radius: 7px; color: var(--flowlet-color-text-secondary); background: var(--flowlet-color-surface-muted, var(--flowlet-color-surface-soft)); font-family: var(--flowlet-font-family-mono, ui-monospace, monospace); font-size: var(--flowlet-font-size-code, 12px); text-overflow: ellipsis; white-space: nowrap; }
@@ -55,29 +55,13 @@
   .strip:not(.compact) .cell + .cell { padding-left: 0; padding-top: 12px; border-left: 0; border-top: 1px solid var(--flowlet-color-border); height: auto; min-height: 56px; }
 }
 
-.strip:not(.compact) {
-  --flowlet-color-border: #ffffff30;
-  --flowlet-color-text: #fff;
-  --flowlet-color-text-secondary: #f3f7ff;
-  --flowlet-color-text-tertiary: #d3e4ff;
-  --flowlet-color-primary: #9deaff;
-  --flowlet-color-surface-muted: #06133352;
-  --flowlet-color-surface-strong: #3365dd;
-  color: white;
-  background: url("./signal.svg") left bottom / 540px 100% no-repeat,
-    linear-gradient(112deg, #164aca, #203c88 38%, #14274e 82%);
-  box-shadow: 0 5px 18px #102e7521;
-  border: none;
-}
 @media (min-width: 761px) {
   .strip:not(.compact) { height: 98px; padding-inline: 20px; }
 }
 .strip:not(.compact) .statusTitle { font-size: 20px; line-height: 26px; font-weight: 700; }
-.strip:not(.compact) .statusDot:not(.statusDotStopped) { background: #5affca; box-shadow: 0 0 0 5px #59ffd429, 0 0 14px #59ffd477; }
+.strip:not(.compact) .statusDot:not(.statusDotStopped) { background: var(--semi-color-success); box-shadow: 0 0 0 5px var(--semi-color-success-light-default); }
 .strip:not(.compact) .tokenValue { font-size: 23px; letter-spacing: -.03em; line-height: 26px; }
 .strip:not(.compact) .tokenUnit { letter-spacing: 0; margin-left: 5px; }
-.strip:not(.compact) .iconBtn { color: #d3e4ff; }
-.strip:not(.compact) :is(.iconBtn, .tokenMetric, .protocolBtn):hover { background: #ffffff20; color: #fff; }
 .strip:not(.compact) .accessDetail:hover { text-decoration: underline; }
 @media (min-width: 761px) and (max-width: 1150px) {
   .strip:not(.compact) { grid-template-columns: 19% 16% minmax(0, 1fr) 23%; padding-inline: 14px; }

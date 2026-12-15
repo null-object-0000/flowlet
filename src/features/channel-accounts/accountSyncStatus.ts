@@ -1,3 +1,4 @@
+import type { OpenAiCosts } from "../../domains/account/commands";
 import type { AccountBalanceSnapshot, ChannelAccount } from "../../domains/account/types";
 import { effectiveOpenAiBaseUrl } from "../../domains/account/types";
 import type { ChannelPreset, CustomScrapeChannel } from "../../domains/channel/types";
@@ -54,9 +55,21 @@ export function accountSyncStatus(
   now: number = Date.now(),
 ): AccountSyncStatus | null {
   if (!hasChannelAutoSync(account, preset, customScrapeChannels)) return null;
-  if (!snapshot?.synced_at) return "stale";
+  return resourceFreshness(snapshot?.synced_at, now);
+}
 
-  const syncedAtMs = new Date(snapshot.synced_at).getTime();
+export function openAiCostSyncStatus(
+  account: ChannelAccount,
+  costs: OpenAiCosts | undefined,
+  now = Date.now(),
+): AccountSyncStatus | null {
+  if (!costs || !account.enabled || account.channel_id !== "openai-api" || effectiveOpenAiBaseUrl(account)) return null;
+  return costs.syncError ? "stale" : resourceFreshness(costs.asOf, now);
+}
+
+function resourceFreshness(timestamp: string | null | undefined, now: number): AccountSyncStatus {
+  if (!timestamp) return "stale";
+  const syncedAtMs = new Date(timestamp).getTime();
   if (Number.isNaN(syncedAtMs)) return "stale";
   return syncedAtMs + CHANNEL_RESOURCE_SYNC_INTERVAL_MS * 2 < now ? "stale" : "fresh";
 }

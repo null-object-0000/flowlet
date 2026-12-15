@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Checkbox, Input, Pagination, Progress, Select, SideSheet, Space, Switch, Tag, Toast, Typography } from "@douyinfe/semi-ui-19";
+import { Button, Checkbox, Input, Pagination, Popconfirm, Progress, Select, SideSheet, Space, Switch, Tag, Toast, Typography } from "@douyinfe/semi-ui-19";
 import { IconChevronDown, IconChevronUp, IconExternalOpen, IconRefresh } from "@douyinfe/semi-icons";
 import { toAppError } from "../../platform/host/client";
 import { accountCommands } from "../../domains/account/commands";
@@ -39,6 +39,7 @@ import { useAppPreferences } from "../../app/preferences/AppPreferences";
 import { APP_OVERLAY_Z_INDEX } from "../../shared/ui/overlayLayers";
 import { DETAIL_SHEET_WIDTH } from "../../shared/ui/drawerWidth";
 import { useScrapeConsole } from "./useScrapeConsole";
+import { OpenAiCostsPanel, useOpenAiCosts } from "./OpenAiCostsPanel";
 import { QwenAccountPanel } from "./QwenAccountPanel";
 import type { ScrapeBalanceResult } from "../../domains/account/commands";
 import { formatFullTimestamp, parseTimestamp } from "../../shared/formatters/datetime";
@@ -141,6 +142,27 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
   const isAntigravityCreate = !isEdit && draft?.channel_id === "antigravity";
   const isChatGptCreate = !isEdit && draft?.channel_id === CHATGPT_CHANNEL_ID;
   const isSubscriptionCreate = isChatGptCreate || isAntigravityCreate;
+  const isOpenAi = draft.channel_id === OPENAI_API_CHANNEL_ID;
+  const billing = useOpenAiCosts(isOpenAi && isEdit);
+  const costs = isOpenAi ? billing.data?.find(row => row.accountId === draft.id) : undefined;
+  const [adminKey, setAdminKey] = useState("");
+  const [costsBusy, setCostsBusy] = useState(false);
+  async function removeAdminKey() {
+    if (!costs || costsBusy) return;
+    setCostsBusy(true);
+    try {
+      await accountCommands.clearOpenAiCosts(costs.accountId);
+      setAdminKey("");
+      await queryClient.invalidateQueries({ queryKey: queryKeys.channel.openAiCosts() });
+    } catch (error) {
+      Toast.error(errorMessage(error));
+    } finally {
+      setCostsBusy(false);
+    }
+  }
+  const costsDisabled = Boolean(effectiveOpenAiBaseUrl(draft) || (isEdit && effectiveOpenAiBaseUrl(mode.account)));
+  const autoCosts = Boolean(costs && isEdit && mode.account.enabled && !costsDisabled);
+  const showCosts = isOpenAi && isEdit && Boolean(costs || adminKey.trim());
   const isOpenRouter = draft?.channel_id === OPENROUTER_CHANNEL_ID;
   const cachedChannelModels = useQuery({
     queryKey: queryKeys.model.channelModels(),
@@ -433,6 +455,10 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
       Toast.warning(t("账号已变更，请关闭编辑器并重新打开"));
       return;
     }
+    if (isOpenAi && adminKey.trim()) {
+      Toast.warning(t("请先查询并保存组织消费，或清空 Admin API Key"));
+      return;
+    }
     const normalizedName = currentDraft.name.trim();
     if (!normalizedName || (!isEdit && !currentDraft.api_key.trim())) {
       Toast.warning(t("请填写账号名称和 API Key"));
@@ -462,7 +488,7 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
           base_url_override: currentDraft.base_url_override?.trim() || null,
           anthropic_base_url_override: currentDraft.anthropic_base_url_override?.trim() || null,
         },
-        autoSyncBalance || isResourceAutoSync || isQwenAutoSyncedAccount
+        costs || autoSyncBalance || isResourceAutoSync || isQwenAutoSyncedAccount
           ? null
           : createSnapshotDraft(currentDraft, resource, resourceMode, tokenRemaining),
       );
@@ -493,7 +519,7 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
             <Button disabled={!draft.api_key.trim()} loading={testing} onClick={() => void handleTest()}>{t("测试连接")}</Button>
           ) : null}
           {!isSubscriptionCreate ? (
-            <Button theme="solid" type="primary" loading={saving} disabled={fetchingModels || testing} onClick={() => void handleSave()}>{t(isEdit ? "保存修改" : "保存账号")}</Button>
+            <Button theme="solid" type="primary" loading={saving} disabled={costsBusy || fetchingModels || testing} onClick={() => void handleSave()}>{t(isEdit ? "保存修改" : "保存账号")}</Button>
           ) : null}
         </div>
       )}
@@ -583,6 +609,25 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
                 </Text>
               ) : null}
 
+              {isOpenAi && isEdit && (
+                <div className={styles.managementKeyField}>
+                  <Field label={(
+                    <span className={styles.labelRow}>
+                      {t("Admin API Key（可选）")}
+                      <Text link={{ href: "https://platform.openai.com/settings/organization/admin-keys", target: "_blank", rel: "noreferrer" }}
+                        icon={<IconExternalOpen />} size="small">{t("前往查看")}</Text>
+                    </span>
+                  )}>
+                    <Input aria-label="Admin API Key" mode="password" autoComplete="new-password"
+                      disabled={costsBusy || (costsDisabled && !adminKey)} value={adminKey} onChange={setAdminKey}
+                      placeholder={costs ? t("已保存，留空沿用") : t("仅用于查询组织消费，不参与模型请求")} />
+                    <small>{t(costsDisabled ? "使用自定义地址时无法查询 OpenAI 组织费用" : "统计该管理密钥所属组织的全部项目。查询成功后独立保存设置，密钥在服务端加密存储。")}</small>
+                    {!window.isSecureContext && <small>{t("当前连接未加密，请通过 HTTPS 或本机连接提交管理密钥。")}</small>}
+                    {billing.isError && <small role="alert">{t("费用设置读取失败，请重新打开账号")}</small>}
+                  </Field>
+                </div>
+              )}
+
               {isOpenRouter ? (
                 <div className={styles.managementKeyField}>
                   <Field label={(
@@ -615,7 +660,7 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
         {!isSubscriptionCreate && (isEdit || !(isLongCatHybrid || autoSyncBalance || isZhipuPayAsYouGo)) ? (
         <section className={styles.section}>
           <div className={`${styles.sectionHeading} ${styles.resourceModeHeading}`}>
-            <span><h3>{t("资源模式")}</h3><small>{t(isOpenRouter ? (hasManagementKey ? "按量付费，自动同步账户 Credits" : "按量付费，自动同步 API Key 消费限额") : autoSyncBalance ? "按量付费，余额自动同步" : isLongCatHybrid ? "优先使用资源包，用尽后自动扣除余额" : isQwenTokenPlan ? "订阅额度自动同步" : isZhipuPayAsYouGo ? "按量付费，余额与额度包自动同步" : hasCustomScrape ? "按量付费，余额与用量自动同步" : resourceOptions.length ? "选择资源类型以及资源信息的维护方式" : "手动维护按量付费余额")}</small></span>
+            <span><h3>{t("资源模式")}</h3><small>{t(isOpenAi ? (autoCosts ? "账号启用时每 5 分钟自动更新，查询失败时保留上次结果。" : isEdit ? "按组织查询消费，或手动维护余额" : "保存账号后可配置 Admin API Key 查询组织消费") : isOpenRouter ? (hasManagementKey ? "按量付费，自动同步账户 Credits" : "按量付费，自动同步 API Key 消费限额") : autoSyncBalance ? "按量付费，余额自动同步" : isLongCatHybrid ? "优先使用资源包，用尽后自动扣除余额" : isQwenTokenPlan ? "订阅额度自动同步" : isZhipuPayAsYouGo ? "按量付费，余额与额度包自动同步" : hasCustomScrape ? "按量付费，余额与用量自动同步" : resourceOptions.length ? "选择资源类型以及资源信息的维护方式" : "手动维护按量付费余额")}</small></span>
             {isEdit && (resourceOptions.length || isLongCatHybrid || isZhipuPayAsYouGo) ? (
               <div className={styles.resourceModeMeta}>
                 <span>{t("计费模式")}</span>
@@ -691,8 +736,8 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
               ) : (
                 <div className={styles.resourcePanel}>
                 <div className={styles.resourceHeading}>
-                  <strong>{t(resourceMode === "token_pack" ? "资源包信息" : "按量付费信息")}</strong>
-                  <span className={isResourceAutoSync ? styles.autoBadge : styles.manualBadge}>{t(isResourceAutoSync ? "自动同步" : "手动维护")}</span>
+                  <strong>{t(showCosts ? "组织消费与余额估算" : resourceMode === "token_pack" ? "资源包信息" : "按量付费信息")}</strong>
+                  <span className={autoCosts || isResourceAutoSync ? styles.autoBadge : styles.manualBadge}>{t(autoCosts || isResourceAutoSync ? "自动同步" : costs ? "已暂停" : "手动维护")}</span>
                 </div>
                 {supportsScrape ? (
                   <div className={styles.syncModeSection}>
@@ -710,7 +755,11 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
                     </div>
                   </div>
                 ) : null}
-                {isResourceAutoSync ? (
+                {showCosts ? (
+                  <OpenAiCostsPanel key={draft.id} accountId={draft.id} saved={costs}
+                    adminKey={adminKey} clearKey={() => setAdminKey("")} busy={costsBusy} setBusy={setCostsBusy}
+                    disabled={costsDisabled} loading={billing.isPending} failed={billing.isError} />
+                ) : isResourceAutoSync ? (
                   <ScrapeConsolePanel
                     account={draft}
                     enabled={isEdit}
@@ -894,7 +943,7 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
         ) : null}
 
         <section className={`${styles.section} ${styles.advanced}`}>
-          <button type="button" className={styles.advancedToggle} onClick={() => setAdvancedOpen((value) => !value)}>
+          <button type="button" className={styles.advancedToggle} aria-expanded={advancedOpen} onClick={() => setAdvancedOpen((value) => !value)}>
             <span><strong>{t("高级设置")}</strong><small>{t("自定义连接地址与测试账号状态")}</small></span>
             {advancedOpen ? <IconChevronUp /> : <IconChevronDown />}
           </button>
@@ -950,6 +999,16 @@ export function AccountEditorDrawer({ mode, accounts, presets, snapshot, onClose
               <Text type="tertiary" size="small">{t(customChannel
                 ? "只会为已填写 Base URL 的协议生成路由；OpenAI 使用 Bearer，Anthropic 使用 x-api-key。"
                 : "填写 API Key 后可测试真实上游连接。")}</Text>
+              {isEdit && costs && <div>
+                <Popconfirm
+                  title={t("删除管理密钥和费用记录？")}
+                  content={t("移除后将停止自动同步，恢复手动余额。")}
+                  zIndex={APP_OVERLAY_Z_INDEX.sideSheet + 1}
+                  onConfirm={removeAdminKey}
+                >
+                  <Button size="small" theme="borderless" type="danger" disabled={costsBusy || saving}>{t("移除管理密钥")}</Button>
+                </Popconfirm>
+              </div>}
             </div>
           ) : null}
         </section>

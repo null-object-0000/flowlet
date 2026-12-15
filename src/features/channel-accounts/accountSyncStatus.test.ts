@@ -4,7 +4,7 @@ import type { ChannelPreset } from "../../domains/channel/types";
 import type { CodexAccountReport } from "../../domains/agent/types";
 import { CHANNEL_RESOURCE_SYNC_INTERVAL_MS } from "../background-tasks/ChannelResourceAutoSync";
 import { CODEX_ACCOUNT_SYNC_INTERVAL_MS } from "../background-tasks/CodexAccountAutoSync";
-import { accountSyncStatus, codexSyncStatus, hasChannelAutoSync } from "./accountSyncStatus";
+import { accountSyncStatus, codexSyncStatus, openAiCostSyncStatus, hasChannelAutoSync } from "./accountSyncStatus";
 
 const NOW = new Date("2026-07-29T10:00:00Z").getTime();
 
@@ -250,4 +250,15 @@ describe("codexSyncStatus", () => {
   it("is stale when the updated_at timestamp cannot be parsed", () => {
     expect(codexSyncStatus(makeCodexReport({ updated_at: "not-a-date" }), NOW)).toBe("stale");
   });
+});
+
+it("uses the organization costs timestamp and last sync failure for OpenAI badges", () => {
+  const account = makeAccount({ channel_id: "openai-api", resource_sync_mode: "manual" });
+  const saved = { accountId: account.id, asOf: new Date(NOW).toISOString(), cost: 1, startDate: "2026-07-01", openingBalance: null, estimate: null };
+  expect(openAiCostSyncStatus(account, saved, NOW)).toBe("fresh");
+  expect(openAiCostSyncStatus(account, saved, NOW + 600001)).toBe("stale");
+  expect(openAiCostSyncStatus(account, { ...saved, syncError: "HTTP 429" }, NOW)).toBe("stale");
+  expect(openAiCostSyncStatus(account, undefined, NOW)).toBeNull();
+  expect(openAiCostSyncStatus({ ...account, enabled: false }, saved, NOW)).toBeNull();
+  expect(openAiCostSyncStatus({ ...account, workspace_default_base_url: "https://example.org" }, saved, NOW)).toBeNull();
 });

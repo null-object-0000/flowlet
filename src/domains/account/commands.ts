@@ -9,7 +9,23 @@ const SCRAPE_BALANCE_TIMEOUT_MS = 60_000;
  *  "save_channel_accounts" / "test_connection" / "fetch_channel_models" / "query_balance"
  *  directly. */
 
+export interface OpenAiCosts {
+  syncError?: string;
+  accountId: string;
+  startDate: string;
+  openingBalance: number | null;
+  cost: number;
+  estimate: number | null;
+  asOf: string;
+}
+
 export const accountCommands = {
+  listOpenAiCosts: () => invokeCommand<OpenAiCosts[]>("list_openai_costs"),
+  queryOpenAiCosts: (input: Pick<OpenAiCosts, "accountId" | "startDate" | "openingBalance"> & { adminKey?: string }) =>
+    invokeCommand<OpenAiCosts>("query_openai_costs", input, 60_000).catch(toAppErr("openai_costs_failed")),
+  clearOpenAiCosts: (accountId: string) =>
+    invokeCommand<void>("clear_openai_costs", { accountId }).catch(toAppErr("openai_costs_failed")),
+
   list: (): Promise<ChannelAccount[]> =>
     invokeCommand<ChannelAccount[]>("list_channel_accounts").catch(
       toAppErr("account_list_failed"),

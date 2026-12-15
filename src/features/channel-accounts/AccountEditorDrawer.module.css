@@ -169,6 +169,19 @@
 
 .apiCreditHelp { grid-column: 1 / -1; font-size: var(--flowlet-font-size-caption); line-height: var(--flowlet-line-height-caption); }
 
+.costs { display: grid; gap: 12px; min-width: 0; font-size: 13px; }
+.costs .balanceRow { flex-wrap: wrap; gap: 12px; }
+.costs .balanceActions { flex-wrap: wrap; }
+.costs small { display: block; line-height: 1.6; color: var(--semi-color-text-2); }
+.costs strong { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+.costs input[type="date"] { min-width: 0; padding: 0 8px; height: 32px; background: var(--semi-color-fill-0); color: inherit; border: none; border-radius: 4px; }
+.costs [role="alert"] { color: var(--semi-color-danger); }
+
+@media (max-width: 760px) {
+  .footer { gap: 5px; grid-template-columns: repeat(3, minmax(0,1fr)); }
+  .footer :global(.semi-button) { padding-inline: 4px; height: auto; min-height: 42px; white-space: normal; }
+}
+
 .steps { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--flowlet-color-primary); font-size: var(--flowlet-font-size-body-compact); }
 .steps [data-active="false"], .steps span { color: var(--flowlet-color-text-tertiary); font-weight: 400; }
 .feedback { padding: 10px 12px; color: var(--flowlet-color-success); background: var(--semi-color-success-light-default); border-radius: var(--flowlet-radius-control); overflow-wrap: anywhere; }

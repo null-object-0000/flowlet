@@ -203,3 +203,17 @@
 .rowSpacer {
   width: 32px;
 }
+
+@media (max-width: 760px) {
+  .channelOptions { grid-template-columns: minmax(0,1fr); }
+  .headerActions { flex-wrap: wrap; }
+  .resourceSummary { flex-wrap: wrap; gap: 3px; }
+  .row { padding-block: 6px; }
+}
+
+.mobileSyncWarning { display: none; }
+@media (max-width: 760px) {
+  .resourceSummary .resourceSeparator { display: none; }
+  .resourceSecondary { flex-basis: 100%; white-space: normal; }
+  .mobileSyncWarning { display: block; order: 1; flex-basis: 100%; color: var(--semi-color-warning); white-space: normal; overflow-wrap: anywhere; }
+}

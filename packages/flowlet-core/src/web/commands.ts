@@ -43,6 +43,7 @@ import {
   readModelsCnCurrencies,
   readModelsDevProviderCatalog,
 } from "./catalog-files.ts";
+import { listOpenAiCosts, queryOpenAiCosts, clearOpenAiCosts } from "./openai-costs.ts";
 import { queryBalance } from "./balance.ts";
 import {
   checkGithubProvider,
@@ -771,6 +772,16 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
       s.saveBalanceSnapshot(balance);
       return null;
     }
+    case "list_openai_costs":
+      return listOpenAiCosts(ctx);
+    case "clear_openai_costs":
+      return clearOpenAiCosts(ctx, argString(args, "accountId"));
+    case "query_openai_costs":
+      return queryOpenAiCosts(ctx, argString(args, "accountId"), {
+        adminKey: argOptionalString(args, "adminKey"),
+        startDate: argString(args, "startDate"),
+        openingBalance: args.openingBalance ?? null,
+      });
     case "query_balance":
       return queryBalance(ctx, argString(args, "accountId"));
 

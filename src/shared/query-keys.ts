@@ -24,6 +24,7 @@ export const queryKeys = {
   channel: {
     all: ["channel"] as const,
     presets: () => [...queryKeys.channel.all, "presets"] as const,
+    openAiCosts: () => [...queryKeys.channel.all, "openai-costs"] as const,
     customScrapeChannels: () => [...queryKeys.channel.all, "custom-scrape-channels"] as const,
   },
   account: {

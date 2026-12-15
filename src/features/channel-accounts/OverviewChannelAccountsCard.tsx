@@ -1,6 +1,7 @@
 import type { AntigravityAccountReport } from "../../domains/agent/antigravity";
 import { AntigravityAccountRow } from "./AntigravityAccountView";
 import { useEffect, useState } from "react";
+import { useOpenAiCosts } from "./OpenAiCostsPanel";
 import { useQuery } from "@tanstack/react-query";
 import { Badge, Button, Dropdown, Switch, Tag, Tooltip, Typography } from "@douyinfe/semi-ui-19";
 import { IconDelete, IconEdit, IconMore, IconPlay, IconPlus, IconStop } from "@douyinfe/semi-icons";
@@ -25,7 +26,7 @@ import styles from "./OverviewChannelAccountsCard.module.css";
 import { useAppPreferences } from "../../app/preferences/AppPreferences";
 import { formatCompactNumber } from "../../shared/formatters/number";
 import { formatFullTimestamp, formatTime, parseTimestamp } from "../../shared/formatters/datetime";
-import { accountSyncStatus, codexSyncStatus, type AccountSyncStatus } from "./accountSyncStatus";
+import { accountSyncStatus, codexSyncStatus, openAiCostSyncStatus, type AccountSyncStatus } from "./accountSyncStatus";
 import { OverviewListRowView, OverviewListView } from "@flowlet/product-ui";
 import { queryKeys } from "../../shared/query-keys";
 
@@ -61,6 +62,7 @@ export function OverviewChannelAccountsCard({ accounts, channels, snapshots, cod
     staleTime: 60_000,
   });
   const customScrapeChannels = customScrapeChannelsQuery.data ?? [];
+  const billing = useOpenAiCosts(accounts.some(account => account.channel_id === "openai-api"));
   const snapshotByAccount = new Map(snapshots.map((snapshot) => [snapshot.account_id, snapshot]));
   const presetByChannelId = new Map(channels.map((preset) => [preset.id, preset]));
   const enabledCount = accounts.filter((a) => a.enabled).length;
@@ -114,7 +116,8 @@ export function OverviewChannelAccountsCard({ accounts, channels, snapshots, cod
           const status = isCodex
             ? { label: "", color: "green" as const }
             : accountStatus(account, t);
-          const syncStatus = isCodex
+          const costs = account.channel_id === "openai-api" ? billing.data?.find(row => row.accountId === account.id) : undefined;
+          const syncStatus = costs ? openAiCostSyncStatus(account, costs) : isCodex
             ? codexReport
               ? codexSyncStatus(codexReport)
               : null
@@ -128,7 +131,11 @@ export function OverviewChannelAccountsCard({ accounts, channels, snapshots, cod
               ? getCodexUsageDisplay(codexReport, t, language)
               : { value: "", secondary: "", resetAt: null }
             : null;
-          const resourceParts = usageParts
+          const resourceParts = costs ? {
+            label: costs.estimate == null ? t("组织消费") : t("预估余额"),
+            value: formatBalance(costs.estimate ?? costs.cost, "USD", language) + " USD",
+            secondary: t("截至 {date}", { date: new Date(costs.asOf).toLocaleString(language, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }) }),
+          } : usageParts
             ? { label: "", value: usageParts.value, secondary: [usageParts.secondary, usageParts.resetAt].filter(Boolean).join(" · ") }
             : resourceSummary(account, snapshot, t, language);
           const hasSecondary = Boolean(resourceParts.secondary);
@@ -139,7 +146,10 @@ export function OverviewChannelAccountsCard({ accounts, channels, snapshots, cod
                 channelId={account.channel_id}
                 name={account.name}
                 syncStatus={syncStatus}
-                tooltip={syncStatus === "stale" && codexReport?.error ? codexReport.error : undefined}
+                tooltip={costs ? [
+                  costs.syncError || t(syncStatus === "stale" ? "数据同步可能已过期" : "数据同步正常"),
+                  t("最近同步：{time}", { time: formatFullTimestamp(costs.asOf, language) }),
+                ].join(" · ") : syncStatus === "stale" && codexReport?.error ? codexReport.error : undefined}
               />}
               title={<span className={isCodex ? styles.codexNameWrapper : styles.nameRow}>
                 <Text strong className={nameSummary ? styles.namePrimary : styles.nameText} title={accountName}>{accountName}</Text>
@@ -152,6 +162,7 @@ export function OverviewChannelAccountsCard({ accounts, channels, snapshots, cod
                   {resourceParts.value && <span className={styles.resourceValue} title={resourceParts.value}>{resourceParts.value}</span>}
                 </span>
                 {hasSecondary && <span className={styles.resourceSeparator}>·</span>}
+                {syncStatus === "stale" && <span className={styles.mobileSyncWarning}>{costs?.syncError || t("数据同步可能已过期")}</span>}
                 {hasSecondary && <span className={styles.resourceSecondary} title={resourceParts.secondary}>{resourceParts.secondary}</span>}
               </span>}
               onClick={() => isCodex ? onOpenCodexAgent?.(codexReport?.account_id ?? "") : onEdit(account.id)}

@@ -15,6 +15,12 @@ export const SCHEMA_VERSION = "2026.08.02";
 
 /** 建表 + 基础索引（既有 `migrate()` 的第一个 execute_batch）。 */
 const BASE_SCHEMA = `
+CREATE TABLE IF NOT EXISTS openai_costs (
+    account_id TEXT PRIMARY KEY,
+    ciphertext TEXT NOT NULL,
+    summary TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS channel_presets (
     id              TEXT PRIMARY KEY,
     name            TEXT NOT NULL,

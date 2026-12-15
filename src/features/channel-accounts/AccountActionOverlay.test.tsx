@@ -1,3 +1,4 @@
+import { accountCommands } from "../../domains/account/commands";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render as renderView, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -912,4 +913,73 @@ it("lets a Friday account select and save its synced decision model using the wo
   expect(onSaveAccounts).toHaveBeenCalledWith([expect.objectContaining({
     exposed_models: ["decision-model", "doubao-seed-2.1-lite", "glm-5.4"],
   })]);
+});
+
+it("keeps OpenAI billing credentials out of model account saves and shows the server estimate", async () => {
+  const user = userEvent.setup();
+  const saved = { accountId: account.id, cost: 3.5, estimate: 6.5, openingBalance: 10,
+    startDate: "2025-01-01", asOf: "2025-01-10T12:00:00Z" };
+  const list = vi.spyOn(accountCommands, "listOpenAiCosts").mockResolvedValue([]);
+  const query = vi.spyOn(accountCommands, "queryOpenAiCosts").mockImplementation(async () => {
+    list.mockResolvedValue([saved]);
+    return saved;
+  });
+  const save = vi.fn().mockResolvedValue(undefined);
+  const snapshot = vi.fn().mockResolvedValue(undefined);
+  try {
+    render(<AccountActionOverlay request={{ kind: "edit", accountId: account.id }}
+      accounts={[{ ...account, channel_id: "openai-api", resource_mode: "pay_as_you_go" }]} snapshots={[]}
+      presets={[{ ...preset, id: "openai-api", name: "ChatGPT API", supports_balance_query: false }]}
+      busy={false} onClose={vi.fn()} onSaveAccounts={save} onSaveBalanceSnapshot={snapshot}
+      onTestConnection={vi.fn()} onSyncBalance={vi.fn()} onScrape={vi.fn()} />);
+    const adminKey = await screen.findByLabelText("Admin API Key");
+    expect(screen.getByText("Admin API Key（可选）")).toBeInTheDocument();
+    await user.type(adminKey, "secret-admin");
+    fireEvent.change(screen.getByLabelText("起算日（UTC）"), { target: { value: saved.startDate } });
+    await user.type(screen.getByPlaceholderText("留空仅查消费"), "10");
+    await user.click(screen.getByRole("button", { name: "查询并保存" }));
+    expect(query).toHaveBeenCalledWith({ accountId: account.id, startDate: saved.startDate, openingBalance: 10, adminKey: "secret-admin" });
+    expect(await screen.findByText(/6\.50/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "立即刷新" })).toBeInTheDocument();
+    expect(screen.getByText("自动同步")).toBeInTheDocument();
+    expect(screen.getByLabelText("Admin API Key")).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "保存修改" }));
+    expect(save).toHaveBeenCalled();
+    expect(JSON.stringify(save.mock.calls)).not.toContain("secret-admin");
+    expect(snapshot).not.toHaveBeenCalled();
+  } finally {
+    list.mockRestore();
+    query.mockRestore();
+  }
+});
+
+it("only removes saved OpenAI billing credentials after confirmation in advanced settings", async () => {
+  const user = userEvent.setup();
+  const list = vi.spyOn(accountCommands, "listOpenAiCosts").mockResolvedValue([{
+    accountId: account.id, cost: 3.5, estimate: 6.5, openingBalance: 10,
+    startDate: "2025-01-01", asOf: "2025-01-10T12:00:00Z",
+  }]);
+  const clear = vi.spyOn(accountCommands, "clearOpenAiCosts").mockImplementation(async () => {
+    list.mockResolvedValue([]);
+  });
+  try {
+    render(<AccountActionOverlay request={{ kind: "edit", accountId: account.id }}
+      accounts={[{ ...account, channel_id: "openai-api", resource_mode: "pay_as_you_go" }]} snapshots={[]}
+      presets={[{ ...preset, id: "openai-api", name: "ChatGPT API", supports_balance_query: false }]}
+      busy={false} onClose={vi.fn()} onSaveAccounts={vi.fn()} onSaveBalanceSnapshot={vi.fn()}
+      onTestConnection={vi.fn()} onSyncBalance={vi.fn()} onScrape={vi.fn()} />);
+    expect(await screen.findByRole("button", { name: "立即刷新" })).toBeInTheDocument();
+    expect(screen.queryByText("移除管理密钥")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /高级设置/ }));
+    await user.click(screen.getByRole("button", { name: "移除管理密钥" }));
+    expect(await screen.findByText("删除管理密钥和费用记录？")).toBeInTheDocument();
+    expect(clear).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "确定" }));
+    expect(clear).toHaveBeenCalledWith(account.id);
+    await waitFor(() => expect(screen.queryByText("移除管理密钥")).not.toBeInTheDocument());
+    expect(screen.queryByText("立即刷新")).not.toBeInTheDocument();
+  } finally {
+    list.mockRestore();
+    clear.mockRestore();
+  }
 });

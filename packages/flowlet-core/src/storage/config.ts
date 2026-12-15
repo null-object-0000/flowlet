@@ -415,6 +415,8 @@ export function saveChannelAccounts(db: DatabaseSync, accounts: JsonRow[], route
       }
     }
     if (routes) saveRouteCandidates(db, routes);
+    // Account saves replace the entire table, so cascade only after reinsertion.
+    db.exec("DELETE FROM openai_costs WHERE account_id NOT IN (SELECT id FROM channel_accounts WHERE channel_id='openai-api')");
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

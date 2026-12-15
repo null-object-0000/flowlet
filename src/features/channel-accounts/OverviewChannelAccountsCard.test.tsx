@@ -1,3 +1,4 @@
+import { accountCommands } from "../../domains/account/commands";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render as renderView, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -703,4 +704,18 @@ describe("OverviewChannelAccountsCard", () => {
     expect(screen.getByText("未设置 Key 限额")).toBeInTheDocument();
     expect(screen.queryByText("尚未同步")).not.toBeInTheDocument();
   });
+});
+
+it.each(["success", "warning"])("shows an OpenAI %s dot without an official balance snapshot", async state => {
+  const list = vi.spyOn(accountCommands, "listOpenAiCosts").mockResolvedValue([{
+    accountId: "oa", asOf: new Date().toISOString(), startDate: "2026-07-01", openingBalance: 10, cost: 1, estimate: 9,
+    syncError: state === "warning" ? "HTTP 429" : undefined,
+  }]);
+  try {
+    const { container } = render(<OverviewChannelAccountsCard
+      accounts={[{ id: "oa", name: "GPT", channel_id: "openai-api", enabled: true, resource_sync_mode: "manual" } as ChannelAccount]}
+      channels={[]} snapshots={[]} onCreate={vi.fn()} onEdit={vi.fn()} />);
+    expect(await screen.findByText("9.00 USD")).toBeInTheDocument();
+    expect(container.querySelector(".semi-badge-dot.semi-badge-" + state)).toBeTruthy();
+  } finally { list.mockRestore(); }
 });

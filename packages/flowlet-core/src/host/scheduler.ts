@@ -16,6 +16,7 @@ import path from "node:path";
 import { Worker } from "node:worker_threads";
 import type { JsonRow } from "../types.ts";
 import type { WebContext } from "../web/context.ts";
+import { refreshOpenAiCosts } from "../web/openai-costs.ts";
 import { queryBalance } from "../web/balance.ts";
 import { resolveAccountCredentials, syncAccount } from "../web/qwen-platform.ts";
 import { presetSupportsBalance } from "../web/config-state.ts";
@@ -278,8 +279,24 @@ export function createHostScheduler(options: HostSchedulerOptions): HostSchedule
         });
       }
     }
-    if (targets.length > 0 || qwenAttempted > 0) {
-      log({ task: "balance-sync", attempted: targets.length + qwenAttempted, qwen: qwenAttempted, succeeded, failed });
+    // Organization costs are independent of the official balance capability.
+    let openAiAttempted = 0;
+    for (const account of accounts) {
+      if (stopped) return;
+      if (account?.channel_id !== "openai-api" || !account.id) continue;
+      const accountId = String(account.id);
+      try {
+        if (!await refreshOpenAiCosts(context, accountId)) continue;
+        succeeded++;
+      } catch {
+        failed++;
+        log({ task: "balance-sync", channel: "openai-api", accountId, error: "组织费用同步失败" });
+      }
+      openAiAttempted++;
+    }
+    const attempted = targets.length + qwenAttempted + openAiAttempted;
+    if (attempted > 0) {
+      log({ task: "balance-sync", attempted, qwen: qwenAttempted, openai: openAiAttempted, succeeded, failed });
     }
   }
 

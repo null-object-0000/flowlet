@@ -2,6 +2,7 @@ import { invokeCommand, toAppError } from "../../platform/host/client";
 import type {
   CliAuthToken,
   CredentialCheck,
+  CredentialScope,
   CredentialProvider,
   ServiceCredential,
   ServiceCredentialInput,
@@ -40,6 +41,9 @@ export const credentialCommands = {
     invokeCommand<CredentialCheck>("test_service_credential", { id, insecure }).catch(
       toAppErr("credential_test_failed"),
     ),
+
+  setScope: (ids: string[], scope: CredentialScope) =>
+    invokeCommand<number>("set_service_credential_scope", { ids, scope }).catch(toAppErr("credential_scope_failed")),
 
   remove: (id: string): Promise<void> =>
     invokeCommand<void>("delete_service_credential", { id }).catch(toAppErr("credential_delete_failed")),

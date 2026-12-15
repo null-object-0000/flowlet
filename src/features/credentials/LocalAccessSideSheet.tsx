@@ -43,6 +43,7 @@ function shortSha256(sha256: string): string {
 }
 
 type Props = {
+  scope?: import("../../domains/credentials/types").CredentialScope;
   visible: boolean;
   onClose: () => void;
   /** 已加载的服务凭据（本机环境变量预览用；空列表显示引导）。 */
@@ -61,6 +62,7 @@ type Props = {
  */
 export function LocalAccessSideSheet({
   visible,
+  scope,
   onClose,
   credentials,
   providers,
@@ -209,16 +211,16 @@ export function LocalAccessSideSheet({
                 <Button
                   size="small"
                   icon={<IconCopy />}
-                  onClick={() => void copy(pullCommand(origin), t("同步命令已复制"))}
+                  onClick={() => void copy(pullCommand(origin, scope), t("同步命令已复制"))}
                 >
                   {t("复制命令")}
                 </Button>
               </div>
               <Text type="tertiary" size="small">
-                {t("可重复执行，只同步启用中的服务凭据；已登录时无需再填任何管理凭据。")}
+                {scope ? t("请先升级 CLI。只拉取当前归属下启用的凭据，不清理本机已有凭据，也不限制授权范围。") : t("可重复执行，只同步启用中的服务凭据；已登录时无需再填任何管理凭据。")}
               </Text>
               <div className={styles.codeBlock}>
-                <code>{pullCommand(origin)}</code>
+                <code>{pullCommand(origin, scope)}</code>
               </div>
             </div>
           </div>
@@ -303,7 +305,7 @@ export function LocalAccessSideSheet({
             <Button
               size="small"
               icon={<IconCopy />}
-              onClick={() => void copy(agentPrompt(origin), t("Agent 提示词已复制"))}
+              onClick={() => void copy(agentPrompt(origin, scope), t("Agent 提示词已复制"))}
             >
               {t("复制 Agent 提示词")}
             </Button>

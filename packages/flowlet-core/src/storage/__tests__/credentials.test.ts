@@ -417,6 +417,16 @@ test("跨进程：Node 写库 + Node 生成 secret.key → Node Host export_serv
     try {
       exported = (await webCommand(NODE_WEB, "export_service_credentials")) as Array<Record<string, string>>;
       listed = (await webCommand(NODE_WEB, "list_service_credentials")) as Array<Record<string, unknown>>;
+      assert.equal(listed[0].scope, "unassigned");
+      const move = (ids: string[]) => webCommand(NODE_WEB, "set_service_credential_scope", { ids, scope: "company" });
+      const scoped = (scope: string) => webCommand(NODE_WEB, "export_service_credentials", { scope });
+      await assert.rejects(move(["cred-node", "missing"]), /HTTP 400/);
+      assert.deepEqual(await scoped("company"), []);
+      await assert.rejects(scoped("invalid"), /HTTP 400/);
+      assert.equal(await move(["cred-node", "cred-node"]), 1);
+      assert.deepEqual(await scoped("personal"), []);
+      assert.deepEqual(await scoped("unassigned"), []);
+      assert.deepEqual(await scoped("company"), [{ ...exported[0], scope: "company" }]);
     } finally {
       await stopNodeHost(rust);
     }
@@ -540,6 +550,7 @@ test("迁移：旧库 service_credentials 幂等补 env_prefix 列，旧行保�
       const rows = storage.listServiceCredentials();
       assert.equal(rows.length, 1);
       assert.equal(rows[0].name, "旧凭据");
+      assert.equal(rows[0].scope, "unassigned");
       assert.equal(rows[0].env_prefix, null, "旧行读取为 NULL，由业务层按 provider 默认解析");
       // 新行写入解析后的前缀，upsert 可覆盖旧行。
       storage.upsertServiceCredential({ ...rows[0], env_prefix: "GITLAB" });

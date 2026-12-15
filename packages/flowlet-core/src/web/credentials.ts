@@ -49,7 +49,39 @@ export const PROVIDER_HTTP_BEARER = "http-bearer";
 /** 通用两段式凭据（SecretId + SecretKey），如云厂商 AK/SK。 */
 export const PROVIDER_GENERIC_PAIR = "generic-aksk";
 
+type CredentialScope = "company" | "personal" | "unassigned";
+
+function parseScope(value: unknown): CredentialScope {
+  if (value === "company" || value === "personal" || value === "unassigned") return value;
+  return fail("凭据归属无效");
+}
+
+export function setCredentialScope(ctx: WebContext, ids: unknown, value: unknown) {
+  const scope = parseScope(value);
+  if (!Array.isArray(ids) || !ids.length || ids.some(id => typeof id !== "string" || !id.trim())) {
+    return fail("请选择要修改归属的凭据");
+  }
+  const unique = [...new Set(ids)];
+  return ctx.storage.withDatabase(db => {
+    // Never decrypt or reverify credentials for a metadata-only update.
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const update = db.prepare("UPDATE service_credentials SET scope=?, updated_at=? WHERE id=?");
+      const now = nowRfc3339();
+      for (const id of unique) {
+        if (!update.run(scope, now, id).changes) fail("凭据已删除，请刷新后重试");
+      }
+      db.exec("COMMIT");
+      return unique.length;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  });
+}
+
 export interface ServiceCredentialView {
+  scope: CredentialScope;
   id: string;
   name: string;
   provider: string;
@@ -70,6 +102,7 @@ export interface ServiceCredentialView {
 }
 
 export interface ServiceCredentialInput {
+  scope?: CredentialScope;
   id?: string;
   name: string;
   provider: string;
@@ -308,6 +341,7 @@ export function maskSecret(secret: string): string {
 
 function viewOf(row: JsonRow): ServiceCredentialView {
   return {
+    scope: parseScope(row.scope ?? "unassigned"),
     id: String(row.id ?? ""),
     name: String(row.name ?? ""),
     provider: String(row.provider ?? ""),
@@ -677,6 +711,7 @@ export async function save(
     existing = storage.getServiceCredential(input.id);
     if (existing === null) fail(`凭据不存在：${input.id}`);
   }
+  const scope = parseScope(input.scope === undefined ? existing?.scope ?? "unassigned" : input.scope);
   const providedToken =
     typeof input.token === "string" && input.token.trim() !== "" ? input.token.trim() : null;
   let token: string;
@@ -721,6 +756,7 @@ export async function save(
   }
   const timestamp = nowRfc3339();
   const row: JsonRow = {
+    scope,
     id: typeof input.id === "string" ? input.id : randomUUID(),
     name,
     provider: input.provider,
@@ -839,8 +875,10 @@ export function revealCredential(ctx: WebContext, id: string): ServiceCredential
 }
 
 /** `flowlet pull` 的导出：只导出启用中的凭据（含明文，仅在已鉴权接口返回）。 */
-export function exportCredentials(ctx: WebContext): ServiceCredentialExport[] {
-  const rows = storageOf(ctx).listServiceCredentials().filter((row) => Boolean(row.enabled));
+export function exportCredentials(ctx: WebContext, requestedScope?: unknown): ServiceCredentialExport[] {
+  const scope = requestedScope === undefined ? undefined : parseScope(requestedScope);
+  const rows = storageOf(ctx).listServiceCredentials().filter(row =>
+    Boolean(row.enabled) && (!scope || (row.scope ?? "unassigned") === scope));
   const exports: ServiceCredentialExport[] = [];
   for (const row of rows) {
     let token: string;
@@ -850,6 +888,7 @@ export function exportCredentials(ctx: WebContext): ServiceCredentialExport[] {
       return fail(`凭据 ${String(row.name ?? "")} 无法解密：${message(error)}`);
     }
     exports.push({
+      ...(scope ? { scope } : {}),
       name: String(row.name ?? ""),
       provider: String(row.provider ?? ""),
       baseUrl: String(row.base_url ?? ""),

@@ -136,7 +136,7 @@ flowlet doctor                                   # 权限/重复键/元数据检
 flowlet login --server=http://host:20134 [--name=机器名] [--no-browser] [--insecure] [--timeout=180]
                                                  # 浏览器 SSO 授权，只保存仅能读服务凭据的本机授权
 flowlet logout --server=http://host:20134        # 删除本机该 server 的授权记录
-flowlet pull --server=http://host:20134 [--dry-run] [--insecure]
+flowlet pull --server=http://host:20134 [--scope=company|personal|unassigned] [--dry-run] [--insecure]
                                                  # 从服务端同步到本机 .env；自动使用本机授权
                                                  # 兼容仍需管理凭据的 token 模式：--token= / FLOWLET_ADMIN_TOKEN
 
@@ -266,7 +266,22 @@ server 的 token。三者都没有时报错：
 
 ## 5. 多实例与环境前缀
 
-同一个 provider 可以有多份凭据（例如公司-北美-线上 / 公司-苏州-线下 / 自用-线上），
+同一个 provider 可以有多份凭据（例如公司-北美-线上 / 公司-苏州-线下 / 自用-线上）。
+服务凭据的归属为公司（`company`）、个人（`personal`）或未分类（`unassigned`），旧库升级默认未分类。
+管理页按归属筛选、新建和批量移动；批量修改仅更新归属和修改时间，不触发服务校验或密钥变更。
+不同归属仍共享一个环境变量命名空间，前缀不可冲突。
+
+同步前先升级 CLI 和 Host。旧 CLI 可能忽略未知参数并拉取全部。新版 CLI 请求指定归属时，
+Host 在解密前过滤，CLI 遇到缺少归属或归属不符的响应会在写入前终止。示例：
+
+```bash
+flowlet pull --server=https://flowlet.example.com --scope=company --dry-run
+flowlet pull --server=https://flowlet.example.com --scope=company
+```
+
+`--scope` 是单次同步过滤，不限制 CLI 令牌权限，省略时仍同步全部已启用凭据。
+切换归属不会清除以往拉取的键。需要分开存放时请分别设置 `FLOWLET_CRED_DIR` 并在各目录独立登录。
+
 每条服务凭据有可选的**环境别名（Env 前缀）**，决定 `flowlet pull` 写入本机 `.env` 的变量名。
 
 ### 5.1 命名规则
@@ -435,7 +450,7 @@ flowlet registry clear --profile=na      # 只删 NA 这个前缀
 ```text
 list_credential_providers / list_service_credentials /
 save_service_credential / test_service_credential /
-delete_service_credential / export_service_credentials / reveal_service_credential
+delete_service_credential / set_service_credential_scope / export_service_credentials / reveal_service_credential
 
 # v4：CLI 浏览器授权（`flowlet login`）
 create_cli_auth_code / list_cli_auth_tokens / revoke_cli_auth_token

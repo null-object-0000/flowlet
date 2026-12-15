@@ -76,6 +76,7 @@ import {
 import {
   deleteCredential,
   exportCredentials,
+  setCredentialScope,
   revealCredential,
   list as listCredentials,
   providers as credentialProviders,
@@ -904,8 +905,10 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
       return testCredential(ctx, argString(args, "id"), argOptionalBool(args, "insecure") ?? false);
     case "delete_service_credential":
       return deleteCredential(ctx, argString(args, "id"));
+    case "set_service_credential_scope":
+      return setCredentialScope(ctx, args.ids, args.scope);
     case "export_service_credentials":
-      return exportCredentials(ctx);
+      return exportCredentials(ctx, args.scope);
     case "reveal_service_credential":
       return revealCredential(ctx, argString(args, "id"));
 

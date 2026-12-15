@@ -1127,6 +1127,23 @@ describe("registry 子命令", () => {
 // ─── pull（Flowlet Web Host → 本地 .env） ──────────────────────────────────
 
 describe("pull", () => {
+  it("checks the scope of every entry before writing anything", async () => {
+    const entry = { name: "示例", provider: "gitlab", baseUrl: "https://gitlab.example.com", token: "fake", scope: "company" };
+    const web = await startMock({ mode: "flowlet-web", entries: [entry] });
+    const dir = tempDir();
+    cli(dir, ["init"]);
+    const args = ["pull", `--server=${web.baseUrl}`, `--token=${ADMIN_TOKEN}`];
+    try {
+      const initial = envFile(dir);
+      for (const flag of ["--scope", "--scope=bad", "--scope=personal"]) {
+        assert.notEqual(cli(dir, [...args, flag]).status, 0);
+        assert.equal(envFile(dir), initial);
+      }
+      assert.equal(cli(dir, [...args, "--scope", "company"]).status, 0);
+      assert.match(envFile(dir), /GITLAB_TOKEN/);
+    } finally { web.close(); }
+  });
+
   it("成功写入 GITLAB_URL/GITLAB_TOKEN 并保留已有注释/非凭据键", async () => {
     const web = await startMock({
       mode: "flowlet-web",

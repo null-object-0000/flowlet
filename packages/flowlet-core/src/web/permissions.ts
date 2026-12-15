@@ -85,6 +85,7 @@ export const COMMAND_PERMISSIONS: Readonly<Record<string, CommandPermission>> = 
     save_service_credential: "admin",
     test_service_credential: "admin",
     delete_service_credential: "admin",
+    set_service_credential_scope: "admin",
     export_service_credentials: "admin",
     reveal_service_credential: "admin",
     create_cli_auth_code: "admin",

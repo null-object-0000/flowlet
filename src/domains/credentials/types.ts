@@ -22,7 +22,11 @@ export type CredentialProvider = {
   defaultEnvPrefix: string;
 };
 
+export const credentialScopes = { company: "公司", personal: "个人", unassigned: "未分类" } as const;
+export type CredentialScope = keyof typeof credentialScopes;
+
 export type ServiceCredential = {
+  scope?: CredentialScope;
   id: string;
   name: string;
   provider: string;
@@ -43,6 +47,7 @@ export type ServiceCredential = {
 };
 
 export type ServiceCredentialInput = {
+  scope?: CredentialScope;
   id?: string;
   name: string;
   provider: string;

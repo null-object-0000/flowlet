@@ -156,7 +156,7 @@ ${ACP_USAGE}
                                             浏览器授权（登录管理台后确认），只保存仅能读服务凭据的本机授权
   flowlet logout --server=http://10.100.217.60:20134
                                             删除本机该 server 的授权记录
-  flowlet pull --server=http://10.100.217.60:20134 [--token=管理凭据] [--dry-run] [--insecure]
+  flowlet pull --server=http://10.100.217.60:20134 [--token=管理凭据] [--scope=company|personal|unassigned] [--dry-run] [--insecure]
                                             同步服务端启用中的服务凭据到本机 .env
 
 说明：
@@ -744,6 +744,11 @@ async function pullCommand(args: string[]): Promise<number> {
   const { token, source } = resolvePullToken(args, serverKey);
   const insecure = flagPresent(args, "--insecure");
   const dryRun = flagPresent(args, "--dry-run");
+  const filters = args.filter(arg => arg === "--scope" || arg.startsWith("--scope="));
+  const scope = optionValue(args, "--scope");
+  if (filters.length && (filters.length !== 1 || !scope || !["company", "personal", "unassigned"].includes(scope))) {
+    throw new Error("--scope 必须指定 company、personal 或 unassigned");
+  }
   const url = `${server}/api/commands/export_service_credentials`;
 
   let status: number;
@@ -756,7 +761,7 @@ async function pullCommand(args: string[]): Promise<number> {
         "content-type": "application/json",
         accept: "application/json",
       },
-      body: "{}",
+      body: JSON.stringify(scope ? { scope } : {}),
       dispatcher: insecure ? new Agent({ connect: { rejectUnauthorized: false } }) : undefined,
       signal: AbortSignal.timeout(30_000),
       headersTimeout: 30_000,
@@ -786,6 +791,9 @@ async function pullCommand(args: string[]): Promise<number> {
     throw new Error(`解析服务端响应失败：${errorMessage(error)}`);
   }
   if (!Array.isArray(entries)) throw new Error("解析服务端响应失败：expected a sequence");
+  if (scope && entries.some(entry => entry?.scope !== scope)) {
+    throw new Error("服务端未正确按归属筛选，请升级 Flowlet；未写入任何凭据");
+  }
   if (entries.length === 0) {
     outLine("服务端没有启用中的服务凭据");
     return 0;

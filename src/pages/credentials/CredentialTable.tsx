@@ -5,7 +5,7 @@ import {
   IconLayers, IconMore, IconServer, IconTerminal,
 } from "@douyinfe/semi-icons";
 import { useAppPreferences } from "../../app/preferences/AppPreferences";
-import type { ServiceCredential } from "../../domains/credentials/types";
+import { credentialScopes, type ServiceCredential } from "../../domains/credentials/types";
 import { envKeyList, envKeysForProvider } from "../../domains/credentials/envPrefix";
 import { formatTimestamp } from "../../shared/formatters/datetime";
 import styles from "./CredentialsPage.module.css";
@@ -47,8 +47,8 @@ export function CredentialTable({
   const [page, setPage] = useState(1);
   const currentPage = Math.min(page, Math.max(1, Math.ceil(rows.length / PAGE_SIZE)));
   const start = (currentPage - 1) * PAGE_SIZE;
-  const eligible = rows.filter((row) => row.enabled && canVerify(row)).map((row) => row.id);
-  const selectedCount = eligible.filter((id) => selected.has(id)).length;
+  const selectable = rows.map((row) => row.id);
+  const selectedCount = selectable.filter((id) => selected.has(id)).length;
 
   return (
     <div className={styles.tableFrame}>
@@ -57,20 +57,20 @@ export function CredentialTable({
           <thead>
             <tr>
               <th className={styles.checkColumn}>
-                {eligible.length > 0 && (
+                {selectable.length > 0 && (
                   <>
-                    <Tooltip content={t("全选可校验项")}>
+                    <Tooltip content={t("全选筛选结果")}>
                       <span>
                         <Checkbox
-                          aria-label={t("全选可校验项")}
-                          checked={selectedCount === eligible.length}
-                          indeterminate={selectedCount > 0 && selectedCount < eligible.length}
+                          aria-label={t("全选筛选结果")}
+                          checked={selectedCount === selectable.length}
+                          indeterminate={selectedCount > 0 && selectedCount < selectable.length}
                           disabled={batchRunning}
-                          onChange={({ target }) => onSelect(eligible, Boolean(target.checked))}
+                          onChange={({ target }) => onSelect(selectable, Boolean(target.checked))}
                         />
                       </span>
                     </Tooltip>
-                    <span className={styles.selectLabel}>{t("全选可校验项")}</span>
+                    <span className={styles.selectLabel}>{t("全选筛选结果")}</span>
                   </>
                 )}
               </th>
@@ -93,18 +93,18 @@ export function CredentialTable({
               return (
                 <tr key={row.id} className={selected.has(row.id) ? styles.selected : undefined}>
                   <td className={styles.checkColumn}>
-                    {row.enabled && canVerify(row) && (
-                      <Checkbox
-                        aria-label={t("选择凭据 {name}", { name: row.name })}
-                        checked={selected.has(row.id)}
-                        disabled={batchRunning}
-                        onChange={({ target }) => onSelect([row.id], Boolean(target.checked))}
-                      />
-                    )}
+                    <Checkbox
+                      aria-label={t("选择凭据 {name}", { name: row.name })}
+                      checked={selected.has(row.id)}
+                      disabled={batchRunning}
+                      onChange={({ target }) => onSelect([row.id], Boolean(target.checked))}
+                    />
                   </td>
                   <td>
                     <strong className={styles.truncate} title={row.name}>{row.name}</strong>
-                    {row.note && <span className={styles.detail} title={row.note}>{row.note}</span>}
+                    <span className={styles.detail} title={row.note ?? undefined}>
+                      {t(credentialScopes[row.scope ?? "unassigned"])}{row.note && ` · ${row.note}`}
+                    </span>
                   </td>
                   <td>
                     <div className={styles.service}>

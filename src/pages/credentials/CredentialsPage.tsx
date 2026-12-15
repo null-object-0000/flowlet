@@ -23,6 +23,7 @@ import {
   IconRefresh,
   IconSearch,
 } from "@douyinfe/semi-icons";
+import { credentialScopes, type CredentialScope } from "../../domains/credentials/types";
 import { credentialCommands } from "../../domains/credentials/commands";
 import type {
   CredentialProvider,
@@ -51,6 +52,7 @@ import { canVerify, CredentialTable } from "./CredentialTable";
 import styles from "./CredentialsPage.module.css";
 
 type Draft = {
+  scope: CredentialScope;
   id?: string;
   provider: CredentialProviderId;
   name: string;
@@ -94,6 +96,7 @@ function CredentialGroup({ label, count, children }: { label: string; count: str
 }
 
 const EMPTY_DRAFT: Draft = {
+  scope: "unassigned",
   provider: "gitlab",
   name: "",
   baseUrl: "",
@@ -320,6 +323,17 @@ export function CredentialsPage() {
   const verificationRunning = useRef(false);
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchResult, setBatchResult] = useState<BatchResult | null>(null);
+  const scopeKey = "flowlet.credentials.scope";
+  const [scope, setScope] = useState<CredentialScope | "all">(() => {
+    try {
+      const saved = localStorage.getItem(scopeKey);
+      if (saved === "company" || saved === "personal" || saved === "unassigned") return saved;
+    } catch { /* Storage may be disabled. */ }
+    return ALL;
+  });
+  const scopeOptions = (Object.keys(credentialScopes) as CredentialScope[]).map(value => ({
+    value, label: t(credentialScopes[value]),
+  }));
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState(ALL);
   const [enabledFilter, setEnabledFilter] = useState(ALL);
@@ -358,6 +372,7 @@ export function CredentialsPage() {
     mutationFn: () =>
       credentialCommands.save({
         id: draft?.id,
+        scope: draft?.scope,
         name: draft?.name ?? "",
         provider: draft?.provider ?? "gitlab",
         baseUrl: draft?.baseUrl ?? "",
@@ -377,6 +392,17 @@ export function CredentialsPage() {
       Toast.success(`${t("已保存")}：${credential.name}`);
     },
     onError: (error) => setFormError(errorMessage(error)),
+  });
+
+  const move = useMutation({
+    mutationFn: ({ ids, target }: { ids: string[]; target: CredentialScope }) =>
+      credentialCommands.setScope(ids, target),
+    onSuccess: async (count, { target }) => {
+      setSelectedIds([]);
+      await invalidate();
+      Toast.success(t("已将 {count} 条凭据移至{scope}", { count, scope: t(credentialScopes[target]) }));
+    },
+    onError: (error) => Toast.error(errorMessage(error)),
   });
 
   const remove = useMutation({
@@ -496,7 +522,7 @@ export function CredentialsPage() {
     setFormError("");
     setRevealed(null);
     setAiPrefix({ status: "idle", model: "", tokens: 0, elapsedMs: 0, tokPerSec: 0 });
-    setDraft({ ...EMPTY_DRAFT });
+    setDraft({ ...EMPTY_DRAFT, scope: scope === ALL ? "unassigned" : scope });
   };
 
   const openEdit = (credential: ServiceCredential) => {
@@ -512,6 +538,7 @@ export function CredentialsPage() {
       token: "",
       note: credential.note ?? "",
       enabled: credential.enabled,
+      scope: credential.scope ?? "unassigned",
       // Host 返回解析后的前缀；旧 Host 缺失时留空，placeholder 显示默认前缀。
       envPrefix: credential.envPrefix ?? "",
     });
@@ -639,7 +666,8 @@ export function CredentialsPage() {
   const filtersActive = searchTerms.length > 0 || [providerFilter, enabledFilter, verificationFilter].some((value) => value !== ALL);
   const providerIds = [...new Set(credentials.map(({ provider }) => provider))]
     .sort((a, b) => providerLabel(a).localeCompare(providerLabel(b), language));
-  const filteredCredentials = credentials.filter((credential) => {
+  const scoped = credentials.filter(row => scope === ALL || (row.scope ?? "unassigned") === scope);
+  const filteredCredentials = scoped.filter((credential) => {
     if (providerFilter !== ALL && credential.provider !== providerFilter) return false;
     if (enabledFilter !== ALL && credential.enabled !== (enabledFilter === "enabled")) return false;
     if (verificationFilter !== ALL && verificationStatus(credential) !== verificationFilter) return false;
@@ -654,6 +682,7 @@ export function CredentialsPage() {
   });
   const eligibleCredentials = filteredCredentials.filter((credential) => credential.enabled && canVerify(credential));
   const selectedIdSet = new Set(selectedIds);
+  const selectedRows = filteredCredentials.filter(row => selectedIdSet.has(row.id));
   const selectedCredentials = eligibleCredentials.filter(({ id }) => selectedIdSet.has(id));
   const groups = new Map<string, ServiceCredential[]>();
   if (groupBy !== ALL) {
@@ -722,7 +751,7 @@ export function CredentialsPage() {
 
   const renderTable = (rows: ServiceCredential[]) => (
     <CredentialTable
-      key={JSON.stringify([search, providerFilter, enabledFilter, verificationFilter])}
+      key={JSON.stringify([scope, search, providerFilter, enabledFilter, verificationFilter])}
       rows={rows}
       providerLabel={providerLabel}
       prefixOf={prefixOf}
@@ -736,13 +765,13 @@ export function CredentialsPage() {
         return [...next];
       })}
       testingId={testingId}
-      batchRunning={batchRunning}
+      batchRunning={batchRunning || move.isPending}
       onTest={runTest}
       onEdit={openEdit}
       onRemove={confirmRemove}
     />
   );
-  const failures = credentials.filter((row) => verificationStatus(row) === "failed").length;
+  const failures = scoped.filter((row) => verificationStatus(row) === "failed").length;
 
   return (
     <main className={styles.page}>
@@ -774,6 +803,20 @@ export function CredentialsPage() {
         {list.error && <Banner type="danger" description={errorMessage(list.error)} />}
         {(credentials.length > 0 || filtersActive) && (
           <div className={styles.toolbar}>
+            <div className={styles.scopes} role="group" aria-label={t("凭据归属")}>
+              {[{ value: ALL, label: t("全部") } as const, ...scopeOptions].map(({ value, label }) => (
+                <button key={value} type="button" disabled={batchRunning || move.isPending} aria-pressed={scope === value}
+                  onClick={() => {
+                    if (scope === value) return;
+                    setBatchResult(null);
+                    setScope(value);
+                    setSelectedIds([]);
+                    try { localStorage.setItem(scopeKey, value); } catch { /* Session only. */ }
+                  }}>
+                  {label}{" "}<span>{value === ALL ? credentials.length : credentials.filter(row => (row.scope ?? "unassigned") === value).length}</span>
+                </button>
+              ))}
+            </div>
             <div className={styles.filters}>
               <Input
                 className={styles.search}
@@ -794,11 +837,21 @@ export function CredentialsPage() {
                 );
               })}
               {filtersActive && <Button theme="borderless" onClick={resetFilters}>{t("清除筛选")}</Button>}
+              {selectedRows.length > 0 && (
+                <div>
+                  <span id={filterLabelId + "-move"} className={styles.srOnly}>{t("修改归属")}</span>
+                  <Select key={selectedRows.map(row => row.id).join(",")} aria-labelledby={filterLabelId + "-move"}
+                    placeholder={t("修改归属（{count}）", { count: selectedRows.length })}
+                    disabled={batchRunning || move.isPending}
+                    optionList={scopeOptions.filter(option => selectedRows.some(row => (row.scope ?? "unassigned") !== option.value))}
+                    onChange={value => move.mutate({ ids: selectedRows.map(row => row.id), target: value as CredentialScope })} />
+                </div>
+              )}
               {(selectedCredentials.length > 0 || batchRunning) && (
                 <Button
                   icon={<IconRefresh aria-hidden />}
                   loading={batchRunning}
-                  disabled={selectedCredentials.length === 0 || testingId !== null}
+                  disabled={move.isPending || selectedCredentials.length === 0 || testingId !== null}
                   onClick={() => void runBatch(selectedCredentials)}
                 >
                   {selectedCredentials.length > 0
@@ -848,7 +901,7 @@ export function CredentialsPage() {
           {list.isLoading && <Spin style={{ margin: "auto" }} />}
           {!list.isLoading && !list.error && filteredCredentials.length === 0 && (
             <Empty
-              title={t(filtersActive ? "没有符合条件的凭据" : "还没有服务凭据")}
+              title={t(filtersActive ? "没有符合条件的凭据" : scope !== ALL ? "此归属下暂无凭据" : "还没有服务凭据")}
               description={filtersActive ? undefined : t("添加一个服务凭据后，Agent 就能通过 CLI 同步并使用它。")}
             >
               {!filtersActive && <Button theme="solid" onClick={openCreate}>{t("添加凭据")}</Button>}
@@ -906,6 +959,12 @@ export function CredentialsPage() {
                 placeholder={t("例如：公司 {name}", { name: selectedProviderLabel })}
                 onChange={(value) => setDraft((current) => (current ? { ...current, name: value } : current))}
               />
+            </div>
+            <div className={styles.field}>
+              <label id={filterLabelId + "-scope"}>{t("凭据归属")}</label>
+              <Select aria-labelledby={filterLabelId + "-scope"} value={draft.scope} style={{ width: "100%" }}
+                optionList={scopeOptions}
+                onChange={value => setDraft(current => current ? { ...current, scope: value as CredentialScope } : current)} />
             </div>
             <div className={styles.field}>
               <label>{t("服务类型")}</label>
@@ -1083,7 +1142,8 @@ export function CredentialsPage() {
         <LocalAccessSideSheet
           visible={accessOpen}
           onClose={() => setAccessOpen(false)}
-          credentials={credentials}
+          credentials={scoped}
+          scope={scope === ALL ? undefined : scope}
           providers={providerOptions}
           credentialsLoading={list.isLoading}
         />

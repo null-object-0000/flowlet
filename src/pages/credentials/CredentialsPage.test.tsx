@@ -18,6 +18,7 @@ const commands = vi.hoisted(() => ({
   listProviders: vi.fn(),
   list: vi.fn(),
   save: vi.fn(),
+  setScope: vi.fn(),
   test: vi.fn(),
   remove: vi.fn(),
   reveal: vi.fn(),
@@ -254,6 +255,37 @@ describe("CredentialsPage list management", () => {
     fireEvent.click(await screen.findByRole("option", { name: new RegExp(option) }));
   }
 
+  it("remembers scope, limits the sync command and moves disabled credentials without testing them", async () => {
+    localStorage.removeItem("flowlet.credentials.scope");
+    commands.list.mockResolvedValue([
+      { ...credentials[0], scope: "company", enabled: false },
+      { ...credentials[2], scope: "personal" },
+      credentials[1],
+    ]);
+    commands.setScope.mockResolvedValue(1);
+    try {
+      const view = renderPage();
+      await screen.findByText("公司 GitLab");
+      fireEvent.click(screen.getByRole("button", { name: /Company\s*1/ }));
+      expect(screen.queryByText("公司 GitLab")).not.toBeInTheDocument();
+      view.unmount();
+      renderPage();
+      expect(await screen.findByRole("button", { name: /Company\s*1/, pressed: true })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("checkbox", { name: "Select all filtered results" }));
+      fireEvent.click(screen.getByRole("button", { name: /Personal\s*1/ }));
+      expect(screen.queryByRole("combobox", { name: "Change scope" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /Company\s*1/ }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Select all filtered results" }));
+      await selectFilter("Change scope", "Personal");
+      await waitFor(() => expect(commands.setScope).toHaveBeenCalledWith(["cred-na"], "personal"));
+      expect(commands.test).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: /Local access/ }));
+      expect(await screen.findByText(/flowlet pull .*--scope=company/)).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem("flowlet.credentials.scope");
+    }
+  });
+
   it("combines search, service, enabled and verification filters and can clear them", async () => {
     commands.list.mockResolvedValue([
       credentials[0],
@@ -311,7 +343,7 @@ describe("CredentialsPage list management", () => {
     renderPage();
     await screen.findByText("公司-北美-线上");
     fireEvent.change(screen.getByRole("textbox", { name: "Search credentials" }), { target: { value: "production" } });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select all testable results" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all filtered results" }));
     fireEvent.click(screen.getByRole("button", { name: /Verify selected \(3\)/ }));
     expect(await screen.findByText("Verification complete. 1 passed, 2 failed.")).toBeInTheDocument();
     expect(commands.test.mock.calls).toEqual([["cred-na"], ["cred-jenkins"], ["cred-default"]]);

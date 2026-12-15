@@ -74,7 +74,7 @@ flowlet doctor                                   # 权限/重复键/元数据检
 # 远程同步（Docker / Web Host）
 flowlet login --server=<origin> [--no-browser]   # 浏览器 SSO 授权，先做这一步
 flowlet logout --server=<origin>                 # 删除本机登录记录
-flowlet pull --server=<origin> [--dry-run]       # 自动使用 login 的本机授权
+flowlet pull --server=<origin> [--scope=company|personal|unassigned] [--dry-run]       # 自动使用 login 的本机授权
 ```
 
 ## A2A Agent 原生调用
@@ -119,6 +119,9 @@ flowlet a2a session show --profile=RESEARCH --session=demo
 
 ## 多实例与环境前缀
 
+- 归属筛选需新版 CLI 和 Host，先确认 CLI 帮助包含 `--scope`，旧版可能忽略该参数。
+  仅同步公司或个人凭据用 `--scope=company` 或 `--scope=personal`，未分类用 `--scope=unassigned`。
+  不传则拉取全部启用项。此选项不清理本机旧键，也不改变令牌权限。
 - `flowlet pull` 按服务凭据的「环境前缀」写键：一般 provider 是两把
   `{PREFIX}_URL` / `{PREFIX}_TOKEN`；Jenkins 是三把 `{PREFIX}_URL` / `{PREFIX}_USER` /
   `{PREFIX}_TOKEN`，Beszel 是三把 `{PREFIX}_URL` / `{PREFIX}_EMAIL` / `{PREFIX}_PASSWORD`，

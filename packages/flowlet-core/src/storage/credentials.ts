@@ -17,6 +17,7 @@ export interface ServiceCredentialRow {
   kind: string;
   note: string | null;
   /** 第二期：环境变量前缀（大写）；旧行为 NULL，读取时按 provider 默认解析。 */
+  scope?: string;
   env_prefix: string | null;
   /** Jenkins 用户名（明文）；GitLab/Dockhand 恒为 NULL。 */
   username: string | null;
@@ -28,7 +29,7 @@ export interface ServiceCredentialRow {
 }
 
 const SELECT_COLUMNS = `id, name, provider, base_url, secret_ciphertext, secret_hint, kind, note,
-       env_prefix, username, enabled, created_at, updated_at, last_verified_at, last_error`;
+       scope, env_prefix, username, enabled, created_at, updated_at, last_verified_at, last_error`;
 
 function rowFromRecord(row: Record<string, unknown>): JsonRow {
   return {
@@ -40,6 +41,7 @@ function rowFromRecord(row: Record<string, unknown>): JsonRow {
     secret_hint: String(row.secret_hint),
     kind: String(row.kind),
     note: row.note ?? null,
+    scope: row.scope ?? "unassigned",
     env_prefix: typeof row.env_prefix === "string" ? row.env_prefix : null,
     username: typeof row.username === "string" ? row.username : null,
     enabled: Number(row.enabled) !== 0,
@@ -79,9 +81,10 @@ export function upsertServiceCredential(db: DatabaseSync, row: JsonRow): void {
   db.prepare(
     `INSERT INTO service_credentials (
         id, name, provider, base_url, secret_ciphertext, secret_hint, kind, note,
-        env_prefix, username, enabled, created_at, updated_at, last_verified_at, last_error
-     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+        env_prefix, username, enabled, created_at, updated_at, last_verified_at, last_error, scope
+     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
      ON CONFLICT(id) DO UPDATE SET
+        scope = excluded.scope,
         name = excluded.name,
         provider = excluded.provider,
         base_url = excluded.base_url,
@@ -111,6 +114,7 @@ export function upsertServiceCredential(db: DatabaseSync, row: JsonRow): void {
     String(row.updated_at),
     row.last_verified_at ?? null,
     row.last_error ?? null,
+    row.scope ?? "unassigned",
   );
 }
 
@@ -162,6 +166,7 @@ function defaultEnvPrefix(provider: unknown): string {
 export function toServiceCredentialView(row: JsonRow): JsonRow {
   return {
     id: row.id,
+    scope: row.scope ?? "unassigned",
     name: row.name,
     provider: row.provider,
     baseUrl: row.base_url,

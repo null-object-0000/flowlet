@@ -47,18 +47,18 @@ export function loginCommand(origin: string): string {
 }
 
 /** 同步凭据命令：复用 `flowlet login` 的本机授权，不再需要任何管理凭据。 */
-export function pullCommand(origin: string): string {
-  return `flowlet pull --server=${origin}`;
+export function pullCommand(origin: string, scope?: import("./types").CredentialScope): string {
+  return `flowlet pull --server=${origin}${scope ? " --scope=" + scope : ""}`;
 }
 
 /** 「复制 Agent 提示词」的模板：按当前 origin 填充安装/登录/同步/Skills 地址。 */
-export function agentPrompt(origin: string): string {
+export function agentPrompt(origin: string, scope?: import("./types").CredentialScope): string {
   const base = `${origin.replace(/\/+$/, "")}/downloads`;
   return [
     "请把本机接入 Flowlet 凭据服务：",
     `1) 安装 CLI：${installCommand(base)}`,
     `2) 登录授权：${loginCommand(origin)}（在浏览器中登录 Flowlet 管理台并确认授权；本步骤不会索取管理凭据）`,
-    `3) 同步凭据：${pullCommand(origin)}`,
+    `3) 同步凭据：${pullCommand(origin, scope)}`,
     `4) 安装 Skills：下载 ${base}/flowlet-skills.tar.gz，解压到你所在 Agent 的 skills 目录并阅读 flowlet-credentials/SKILL.md。`,
     "完成后运行 `flowlet list`，把可用的环境变量名和环境前缀告诉我。",
   ].join("\n");

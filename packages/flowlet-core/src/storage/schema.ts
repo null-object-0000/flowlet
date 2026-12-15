@@ -243,6 +243,7 @@ CREATE TABLE IF NOT EXISTS service_credentials (
     secret_hint        TEXT NOT NULL,
     kind               TEXT NOT NULL DEFAULT 'cli_token',
     note               TEXT,
+    scope              TEXT NOT NULL DEFAULT 'unassigned',
     env_prefix         TEXT,
     username           TEXT,
     enabled            INTEGER NOT NULL DEFAULT 1,
@@ -607,6 +608,7 @@ const ADDED_COLUMNS: ReadonlyArray<readonly [string, string, string]> = [
   ["usage_records", "analyzed_at", "TEXT"],
   ["channel_presets", "enabled", "INTEGER NOT NULL DEFAULT 1"],
   ["usage_records", "created_at", "TEXT NOT NULL DEFAULT ''"],
+  ["service_credentials", "scope", "TEXT NOT NULL DEFAULT 'unassigned'"],
   ["service_credentials", "env_prefix", "TEXT"],
   ["service_credentials", "username", "TEXT"],
 ];

@@ -1057,6 +1057,7 @@ describe("服务凭据编排", () => {
       "name",
       "note",
       "provider",
+      "scope",
       "secretHint",
       "updatedAt",
       "username",

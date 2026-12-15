@@ -54,3 +54,40 @@
   .strip:not(.compact) { height: auto; padding: 12px 16px; gap: 12px; }
   .strip:not(.compact) .cell + .cell { padding-left: 0; padding-top: 12px; border-left: 0; border-top: 1px solid var(--flowlet-color-border); height: auto; min-height: 56px; }
 }
+
+.strip:not(.compact) {
+  --flowlet-color-border: #ffffff30;
+  --flowlet-color-text: #fff;
+  --flowlet-color-text-secondary: #f3f7ff;
+  --flowlet-color-text-tertiary: #d3e4ff;
+  --flowlet-color-primary: #9deaff;
+  --flowlet-color-surface-muted: #06133352;
+  --flowlet-color-surface-strong: #3365dd;
+  color: white;
+  background: url("./signal.svg") left bottom / 540px 100% no-repeat,
+    linear-gradient(112deg, #164aca, #203c88 38%, #14274e 82%);
+  box-shadow: 0 5px 18px #102e7521;
+  border: none;
+}
+@media (min-width: 761px) {
+  .strip:not(.compact) { height: 98px; padding-inline: 20px; }
+}
+.strip:not(.compact) .statusTitle { font-size: 20px; line-height: 26px; font-weight: 700; }
+.strip:not(.compact) .statusDot:not(.statusDotStopped) { background: #5affca; box-shadow: 0 0 0 5px #59ffd429, 0 0 14px #59ffd477; }
+.strip:not(.compact) .tokenValue { font-size: 23px; letter-spacing: -.03em; line-height: 26px; }
+.strip:not(.compact) .tokenUnit { letter-spacing: 0; margin-left: 5px; }
+.strip:not(.compact) .iconBtn { color: #d3e4ff; }
+.strip:not(.compact) :is(.iconBtn, .tokenMetric, .protocolBtn):hover { background: #ffffff20; color: #fff; }
+.strip:not(.compact) .accessDetail:hover { text-decoration: underline; }
+@media (min-width: 761px) and (max-width: 1150px) {
+  .strip:not(.compact) { grid-template-columns: 19% 16% minmax(0, 1fr) 23%; padding-inline: 14px; }
+  .strip:not(.compact) .cell + .cell { padding-left: 8px; }
+  .strip:not(.compact) .accessHead { gap: 4px; }
+  .strip:not(.compact) .tokenValue { font-size: 18px; }
+  .strip:not(.compact) .tokenUnit { display: block; line-height: 14px; margin: 0; }
+}
+@media (min-width: 761px) and (max-width: 990px) {
+  .strip:not(.compact) { height: auto; grid-template-columns: 1fr 1fr; gap: 14px; padding-block: 16px; }
+  .strip:not(.compact) .cell:nth-child(3) { border: 0; padding: 0; }
+  .strip:not(.compact) .accessLabel { display: none; }
+}

@@ -74,3 +74,39 @@
 .accessForm > :global(.semi-input-wrapper) { flex: 1 1 220px; }
 .newSecret { min-width: 0; display: grid; gap: 12px; padding: 16px; border: 1px solid var(--semi-color-border); border-radius: 10px; }
 .newSecret code { overflow-wrap: anywhere; user-select: all; }
+
+.webShell[data-desktop="false"] { --flowlet-shell-top: 20px; }
+.webShell { --flowlet-shell-inline: clamp(16px, 1.5vw, 28px); }
+.login {
+  background: radial-gradient(ellipse at 10% 10%, #2453b7, transparent 64%), #101a32;
+}
+.loginIntro, .loginIntro h1 { color: white; }
+.loginIntro :is(p, small), .loginIntro > span { color: #c6dbff; }
+.endpoints { height: 100%; overflow: auto; scrollbar-width: thin; }
+.endpoint {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding-block: 9px;
+  border-top: 1px solid var(--flowlet-color-border);
+  font-size: var(--flowlet-font-size-body-compact);
+}
+.endpoint > :global(.semi-typography) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: var(--flowlet-radius-control);
+  background: var(--flowlet-color-surface-muted);
+}
+.endpoint code {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--flowlet-font-size-code)/18px var(--flowlet-font-family-mono);
+  color: var(--flowlet-color-text-secondary);
+}
+.endpoints small { display: block; margin-top: 5px; color: var(--flowlet-color-text-tertiary); font-size: var(--flowlet-font-size-caption); }
+@media (max-width: 480px) { .endpoint { grid-template-columns: minmax(0, 1fr); } }

@@ -37,3 +37,10 @@
   .embedded .navItem { width: auto; min-height: 34px; flex: none; padding: 0 10px; }
   .embedded .content { height: 566px; padding: 12px; }
 }
+
+.shell:not(.embedded) .sidebar {
+  background: radial-gradient(ellipse 150% 40% at 0 0, #3056a547, transparent), var(--flowlet-color-sidebar-bg);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff36 transparent;
+}

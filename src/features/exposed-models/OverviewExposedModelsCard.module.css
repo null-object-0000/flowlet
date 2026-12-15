@@ -73,3 +73,6 @@
   line-height: var(--flowlet-line-height-caption);
   text-align: center;
 }
+
+.status { padding: 3px 9px; border-radius: 20px; background: var(--flowlet-color-surface-muted); }
+.status[data-tone="green"] { color: var(--flowlet-color-success); background: color-mix(in srgb, currentColor 10%, transparent); }

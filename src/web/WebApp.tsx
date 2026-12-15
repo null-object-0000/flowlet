@@ -294,7 +294,7 @@ function WebSession() {
   return (
     <>
     {isDesktopClient ? <WindowControls /> : null}
-    <div className={styles.webShell}><DesktopAppFrameView
+    <div className={styles.webShell} data-desktop={isDesktopClient}><DesktopAppFrameView
       sidebar={
         <Sidebar
           availableRoutes={[
@@ -578,6 +578,11 @@ function WebAccounts() {
   // 远程未配置对外入口（FLOWLET_PUBLIC_PROXY_URL 为空）时，回退到“远程主机 + 默认代理端口”，
   // 不要回退成本机网关地址（那是客户端自己的 origin，用户复制出去连不上）。
   const baseUrl = pickedBaseUrl !== "" ? pickedBaseUrl : remoteProxyOrigin;
+  const endpoints = [
+    { name: "OpenAI", path: "/v1" },
+    { name: "Anthropic", path: "/anthropic" },
+    { name: "Responses API", path: "/v1/responses" },
+  ];
   const failure =
     accountsQuery.error ||
     presetsQuery.error ||
@@ -666,9 +671,18 @@ function WebAccounts() {
           />
         }
         agents={
-          <OverviewModuleCard title="AI Agent 接入">
-            <p>从客户端填写对应协议的 Base URL 和客户端 Token。</p>
-            <Button onClick={() => setDetailsOpen(true)}>接入详情</Button>
+          <OverviewModuleCard title="AI Agent 接入" action="接入详情" onAction={() => setDetailsOpen(true)}>
+            <div className={styles.endpoints}>
+              {endpoints.map(({ name, path }) => (
+                <div key={path} className={styles.endpoint}>
+                  <strong>{name}</strong>
+                  <Typography.Text copyable={{ content: baseUrl + path }}>
+                    <code title={baseUrl + path}>{baseUrl}{path}</code>
+                  </Typography.Text>
+                </div>
+              ))}
+              <small>在客户端填写对应的地址，并将上方的客户端 Token 用作 API Key。</small>
+            </div>
           </OverviewModuleCard>
         }
       />
@@ -677,12 +691,12 @@ function WebAccounts() {
         visible={detailsOpen}
         onCancel={() => setDetailsOpen(false)}
       >
-        <p>OpenAI Base URL</p>
-        <Typography.Text copyable>{baseUrl}/v1</Typography.Text>
-        <p>Anthropic Base URL</p>
-        <Typography.Text copyable>{baseUrl}/anthropic</Typography.Text>
-        <p>Responses API</p>
-        <Typography.Text copyable>{baseUrl}/v1/responses</Typography.Text>
+        {endpoints.map(({ name, path }) => (
+          <div key={path}>
+            <p>{name} {name !== "Responses API" && "Base URL"}</p>
+            <Typography.Text copyable>{baseUrl + path}</Typography.Text>
+          </div>
+        ))}
         <p>
           <Button loading={restarting} onClick={() => void startOrRestart()}>
             {running ? "重启服务" : "启动服务"}

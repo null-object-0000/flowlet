@@ -3,6 +3,8 @@ import { isPreRoutingFailure, isSuccessfulLog } from "./logPresentation";
 
 export function diagnosis(row: RequestLogRow) {
   if (isSuccessfulLog(row)) return row.fallback_count > 0 ? "回退后成功，可查看前一次尝试的失败原因。" : "请求成功";
+  if (row.route_reason === "stream_rate_limited") return "上游在流式响应中报告限流，账号已进入冷却。";
+  if (row.route_reason === "rate_limit_exceeded") return "所有匹配账号都在冷却，本次请求未发往上游。请按 Retry-After 重试。";
   const evidence = [row.route_reason, row.error_message].join(" ").toLowerCase();
   if (/model_not_exposed/.test(evidence)) return "未开放此模型，请检查模型名称及账号勾选项。";
   if (/files_api_pin_missed/.test(evidence)) return "文件绑定账号不可用，请检查上传文件所用账号与模型权限。";

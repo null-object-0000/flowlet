@@ -13,6 +13,7 @@ import type { ModelCatalog } from "../catalog/index.ts";
 import type { SqliteStorage } from "../storage/index.ts";
 import type { JsonRow, ProxyBindConfig, ProxyStatus } from "../types.ts";
 import { ModelIdentityIndex } from "./catalog.ts";
+import { AccountCooldowns } from "./rate-limit.ts";
 import { handleModelRequest, type ProxyRuntimeConfigSource } from "./forward.ts";
 import { addCorsHeaders, getHeader, identifyClient } from "./http.ts";
 import type { HeaderMapLike } from "./http.ts";
@@ -56,6 +57,7 @@ class ProxyControllerImpl implements ProxyController {
   #transport = new UpstreamTransport();
   #rateLimiter = new RateLimiter(600);
   #roundRobin = new Map<string, number>();
+  #cooldowns = new AccountCooldowns();
   #credentialOverrides = new Map<string, { status: string; lastError: string | null }>();
   #bind: ProxyBindConfig;
   #server: Server | null = null;
@@ -252,6 +254,7 @@ class ProxyControllerImpl implements ProxyController {
         rateLimiter: this.#rateLimiter,
         rateLimitEnabled: true,
         roundRobin: this.#roundRobin,
+        cooldowns: this.#cooldowns,
         credentialOverrides: this.#credentialOverrides,
       },
       req,

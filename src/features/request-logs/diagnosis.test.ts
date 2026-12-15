@@ -10,6 +10,8 @@ describe("request diagnosis", () => {
   } as RequestLogRow;
   it("distinguishes initial failure, account rejection and recovered fallback", () => {
     expect(diagnosis(row)).toContain("配额");
+    expect(diagnosis({ ...row, status: 200, route_reason: "stream_rate_limited" })).toContain("流式响应");
+    expect(diagnosis({ ...row, route_reason: "rate_limit_exceeded" })).toContain("未发往上游");
     expect(diagnosis({ ...row, status: 401 })).toContain("账号凭据");
     expect(diagnosis({ ...row, status: 401, account_id: null })).toContain("客户端 Token");
     expect(diagnosis({ ...row, status: 200, error_message: null, fallback_count: 1 })).toContain("回退后成功");

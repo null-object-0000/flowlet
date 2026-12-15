@@ -149,6 +149,23 @@ Messages 生效。修改该行为须同步 `AGENTS.md` 第 5 节与本说明。
 非 DeepSeek/非 Anthropic/thinking 关闭时原样透传、别名归一，以及最终上游请求捕获一致性。
 测试入口为 `packages/flowlet-core/src/proxy/__tests__/`，不要以旧宿主测试名当作当前覆盖证据。
 
+### 流式限流与账号冷却
+
+部分上游会先返回 HTTP 200 和 Responses 的 `response.created`、`response.in_progress`，
+再用 SSE `error` 或 `response.failed` 报告限流。还有备用候选时，Flowlet 暂存未压缩
+SSE 的开场元数据，最多 2 秒、1 MiB。开场期间收到明确的限流错误会丢弃该前缀，
+优先换账号。请求日志保留上游 HTTP 200 和 `stream_rate_limited`，关联同一请求的后续尝试。
+捕获正文仍受原有隐私配置约束。
+
+收到文本、推理、工具调用、未知数据事件或超过缓冲限制后，Flowlet 开始透传，不重放该请求。
+压缩流直接透传。已开始透传的流若识别到限流，仅影响后续请求。普通生成文本中的限流字样
+不触发冷却。
+
+模型请求的上游 HTTP 429 或明确 SSE 限流会使该账号在当前代理实例内跨模型、跨协议冷却。
+默认 30 秒，正值 `Retry-After` 支持秒数和 HTTP 日期，最长 5 分钟。冷却不修改账号凭据状态、
+开放模型列表或 Files API 绑定。所有匹配账号都在冷却时，代理直接返回 HTTP 429 和最早可重试的
+`Retry-After`，请求日志记为 `rate_limit_exceeded`。冷却到期自动恢复，进程重启清空。
+
 ### Responses input.status 归一（代理层）
 
 Responses 协议允许客户端把上一轮返回的 item（`reasoning` / `message` / `function_call` 等）

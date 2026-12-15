@@ -2321,3 +2321,127 @@ test("Images API routes generation and edits and preserves uploaded bytes", asyn
   assert.equal((await request(port, { path: "/v1/images/generations" })).status, 405);
   assert.equal(upstream.requests.length, 2);
 });
+
+const rateLimitEvent = 'event: response.failed\r\ndata: {"type":"response.failed","response":{"error":{"code":"rate_limit_exceeded"}}}\r\n\r\n';
+const responseStart = 'event: response.created\ndata: {"type":"response.created","response":{"output":[]}}\n\n';
+
+async function responsesPair(first: MockHandler) {
+  const upstream = await startMockUpstream((req, res) => {
+    if (req.headers.authorization === "Bearer key-a") return first(req, res);
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end('data: {"type":"response.output_text.delta","delta":"backup"}\n\n');
+  });
+  const proxy = await startProxy({
+    upstreamPort: upstream.port,
+    accounts: ["a", "b"].map((id, priority) => accountRow({ id, api_key: "key-" + id, priority })),
+    routes: ["a", "b"].map((id, priority) => routeRow({
+      id: "route-" + id, account_id: id, priority, client_protocol: "responses",
+    })),
+  });
+  cleanups.push(async () => {
+    await proxy.controller.stop();
+    await upstream.close();
+  });
+  const send = () => request(proxy.port, {
+    method: "POST", path: "/v1/responses", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "deepseek-v4-pro", input: "hi", stream: true }),
+  });
+  return { upstream, proxy, send };
+}
+
+test("Responses SSE 开场限流：丢弃首账号前缀，记录真实 200，后续请求跳过冷却账号", async () => {
+  const { upstream, proxy, send } = await responsesPair(async (_, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream", "x-first": "hidden" });
+    res.write(": ping\n\n" + responseStart + rateLimitEvent.slice(0, -13));
+    await delay(10);
+    res.end(rateLimitEvent.slice(-13));
+  });
+  const first = await send();
+  assert.equal(first.headers["x-first"], undefined);
+  assert.equal(first.body.toString(), 'data: {"type":"response.output_text.delta","delta":"backup"}\n\n');
+  const [failed, success] = proxy.storage.logs;
+  assert.equal(failed.route_reason, "stream_rate_limited");
+  assert.equal(failed.status, 200);
+  assert.equal(failed.is_last_attempt, false);
+  assert.equal(failed.is_stream, true);
+  assert.equal(success.request_id, failed.request_id);
+  assert.equal(success.route_reason, "fallback_success");
+  assert.equal(success.fallback_count, 1);
+  assert.equal((await send()).body.toString(), first.body.toString());
+  assert.deepEqual(upstream.requests.map(r => r.headers.authorization), ["Bearer key-a", "Bearer key-b", "Bearer key-b"]);
+});
+
+test("Responses 已有文字或工具调用后限流：保留原始字节、不重放，仅下次切换", async () => {
+  for (const frame of [
+    { type: "response.output_text.delta", delta: "rate limit reached" },
+    { type: "response.output_item.added", item: { type: "function_call", name: "run" } },
+  ]) {
+    const stream = responseStart + "data: " + JSON.stringify(frame) + "\n\n" + rateLimitEvent;
+    const { upstream, send } = await responsesPair((_, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end(stream);
+    });
+    assert.equal((await send()).body.toString(), stream);
+    assert.equal(upstream.requests.length, 1);
+    assert.match((await send()).body.toString(), /backup/);
+  }
+});
+
+test("单账号 HTTP 429：首个错误原样返回，冷却期内本地返回 Retry-After", async () => {
+  const upstream = await startMockUpstream((_, res) => {
+    res.writeHead(429, { "retry-after": "60" });
+    res.end("busy");
+  });
+  const proxy = await startProxy({ upstreamPort: upstream.port });
+  cleanups.push(async () => {
+    await proxy.controller.stop();
+    await upstream.close();
+  });
+  const send = () => request(proxy.port, {
+    method: "POST", path: "/v1/chat/completions",
+    headers: { "content-type": "application/json" }, body: baseChatBody(),
+  });
+  assert.equal((await send()).body.toString(), "busy");
+  const second = await send();
+  assert.equal(second.status, 429);
+  assert.ok(Number(second.headers["retry-after"]) > 50);
+  assert.equal(upstream.requests.length, 1);
+  assert.equal(proxy.storage.logs.at(-1)?.route_reason, "rate_limit_exceeded");
+});
+
+test("Responses 大型工具声明：两个 404 KiB 元数据事件后收到顶层 error 仍可切换", async () => {
+  const { upstream, send } = await responsesPair((_, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    for (const type of ["response.created", "response.in_progress"]) {
+      const response = { tools: [{ description: "x".repeat(413_700) }] };
+      res.write("event: " + type + "\ndata: " + JSON.stringify({ type, response }) + "\n\n");
+    }
+    res.end('event: error\ndata: {"type":"error","code":"rate_limit_exceeded","message":"Rate limit reached"}\n\n');
+  });
+  const result = await send();
+  assert.equal(upstream.requests.length, 2);
+  assert.equal(result.body.toString(), 'data: {"type":"response.output_text.delta","delta":"backup"}\n\n');
+});
+
+test("开场等待到期后不能重放，即使后续收到明确限流", async () => {
+  const { upstream, send } = await responsesPair(async (_, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write(responseStart);
+    await delay(2200);
+    res.end(rateLimitEvent);
+  });
+  const response = await send();
+  assert.equal(response.body.toString(), responseStart + rateLimitEvent);
+  assert.equal(upstream.requests.length, 1);
+  assert.match((await send()).body.toString(), /backup/);
+});
+
+test("普通输出提到限流不冷却，响应前缀与后续数据原样转发", async () => {
+  const stream = responseStart + 'data: {"type":"response.output_text.delta","delta":"Rate limit reached"}\n\n';
+  const { send } = await responsesPair((_, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(stream);
+  });
+  assert.equal((await send()).body.toString(), stream);
+  assert.equal((await send()).body.toString(), stream);
+});

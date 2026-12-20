@@ -57,7 +57,10 @@ app.onRequest(methods.agent.initialize, ({ params }) => {
     protocolVersion: 1,
     agentCapabilities: {
       loadSession: true,
-      sessionCapabilities: { list: {}, resume: {}, close: {}, delete: {} },
+      sessionCapabilities: {
+        list: {}, resume: {}, delete: {},
+        ...(process.argv.includes("--no-close") ? {} : { close: {} }),
+      },
       promptCapabilities: { image: process.argv.includes('--images') },
     },
   };
@@ -82,7 +85,14 @@ app.onRequest(methods.agent.session.resume, ({ params }) => {
     throw RequestError.sessionNotFound(params.sessionId);
   return { configOptions: options(sessions.get(params.sessionId)) };
 });
-app.onRequest(methods.agent.session.close, () => ({}));
+let rejectClose = process.argv.includes("--reject-first-close");
+app.onRequest(methods.agent.session.close, () => {
+  if (rejectClose) {
+    rejectClose = false;
+    throw new Error("Close rejected");
+  }
+  return {};
+});
 app.onRequest(methods.agent.session.delete, ({ params }) => {
   sessions.delete(params.sessionId);
   return {};

@@ -718,6 +718,7 @@ export class A2aGateway {
             this.finishing.add(finished);
           },
         );
+        runtime.onIdleClose(managed.forgetEmptySession.bind(managed));
         this.managed.set(runtime, managed);
       }
       combined.throwIfAborted();

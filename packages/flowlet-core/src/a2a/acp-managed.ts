@@ -58,6 +58,9 @@ export class ManagedAcp {
     this.timeout = timeout;
     this.track = track;
   }
+  forgetEmptySession(id: string) {
+    if (!this.sessions.get(id)?.run) this.sessions.delete(id);
+  }
   private meta(cache: Cache) {
     const r = cache.run;
     return r

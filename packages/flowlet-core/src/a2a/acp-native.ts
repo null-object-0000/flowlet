@@ -16,7 +16,11 @@ import { asObject as object, type JsonObject } from "./protocol.ts";
 import type { AcpFrame } from "../../../flowlet-cred/src/acp-remote.ts";
 import { nativePrompt } from "../../../flowlet-cred/src/acp-prompt.ts";
 
+const EMPTY_SESSION_IDLE_MS = 30 * 60_000;
+
 type Session = {
+  // Only locally created, never prompted sessions are disposable.
+  emptySince?: number;
   busy: boolean;
   closing?: boolean;
   models: Set<string>;
@@ -187,7 +191,9 @@ export async function startNativeAcp(
       /* already exited */
     }
   };
+  let sweep: NodeJS.Timeout | undefined;
   const close = async () => {
+    clearInterval(sweep);
     for (const item of pending.values())
       item.resolve({ outcome: { outcome: "cancelled" } });
     for (const resolve of elicitations.values()) resolve({ action: "cancel" });
@@ -221,7 +227,11 @@ export async function startNativeAcp(
         stopWaitingOnCancel: true,
       },
     );
-    return {
+    let onIdleClose: ((id: string) => void) | undefined;
+    const runtime = {
+      onIdleClose(listener: (id: string) => void) {
+        onIdleClose = listener;
+      },
       closed,
       close,
       requiresClientContext: Boolean(init.authMethods?.length),
@@ -253,7 +263,10 @@ export async function startNativeAcp(
               ...(contextId && init.agentCapabilities?.auth?.logout
                 ? { auth: { logout: {} } }
                 : {}),
-              promptCapabilities: { image: init.agentCapabilities?.promptCapabilities?.image === true },
+              promptCapabilities: {
+                image:
+                  init.agentCapabilities?.promptCapabilities?.image === true,
+              },
               mcpCapabilities: {},
             },
             authMethods: contextId
@@ -341,7 +354,11 @@ export async function startNativeAcp(
               { cwd: config.cwd, mcpServers: [] },
               { cancellationSignal: signal, stopWaitingOnCancel: true },
             );
-            const session = { busy: false, models: new Set<string>() };
+            const session = {
+              busy: false,
+              models: new Set<string>(),
+              emptySince: Date.now(),
+            };
             sessions.set(result.sessionId, session);
             return modelOptions(result as unknown as JsonObject, session);
           } finally {
@@ -469,6 +486,8 @@ export async function startNativeAcp(
             return result as unknown as JsonObject;
           }
           if (lifecycle) {
+            // Some bridges resume before every configuration request. An
+            // already tracked empty session stays eligible after a fresh TTL.
             const result = modelOptions(
               (await peer.request(
                 method === "session/load"
@@ -505,7 +524,11 @@ export async function startNativeAcp(
             );
           }
           if (method === "session/prompt") {
-            const prompt = nativePrompt(raw.prompt, init.agentCapabilities?.promptCapabilities?.image === true);
+            session.emptySince = undefined;
+            const prompt = nativePrompt(
+              raw.prompt,
+              init.agentCapabilities?.promptCapabilities?.image === true,
+            );
             return (await peer.request(
               methods.agent.session.prompt,
               {
@@ -520,6 +543,7 @@ export async function startNativeAcp(
           if (restored && !succeeded) sessions.delete(id);
           signal.removeEventListener("abort", cancel);
           if (signal.aborted) await close();
+          if (session.emptySince !== undefined) session.emptySince = Date.now();
           session.busy = false;
           session.emit = undefined;
           for (const item of pending.values())
@@ -528,6 +552,44 @@ export async function startNativeAcp(
         }
       },
     };
+    if (init.agentCapabilities?.sessionCapabilities?.close) {
+      // Reuse the normal close path: it marks the session closing synchronously
+      // and releases the slot only after upstream acknowledges the close.
+      sweep = setInterval(() => {
+        if (authEmit) return;
+        // Bound close traffic when many probes expire together.
+        let remaining = 4;
+        const cutoff = Date.now() - EMPTY_SESSION_IDLE_MS;
+        for (const [id, session] of sessions) {
+          if (
+            session.emptySince === undefined ||
+            session.emptySince > cutoff ||
+            session.busy ||
+            session.closing
+          )
+            continue;
+          void runtime
+            .call(
+              "session/close",
+              { sessionId: id },
+              new AbortController().signal,
+              async () => {},
+            )
+            .then(
+              () => onIdleClose?.(id),
+              () => {
+                // Back off after rejection or timeout without losing local state.
+                if (session.emptySince !== undefined)
+                  session.emptySince = Date.now();
+              },
+            );
+          if (--remaining === 0) break;
+        }
+      }, 60_000);
+      sweep.unref();
+      void closed.then(() => clearInterval(sweep));
+    }
+    return runtime;
   } catch (error) {
     await close();
     throw error;

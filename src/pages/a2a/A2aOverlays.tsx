@@ -150,6 +150,17 @@ export function A2aOverlays({ model }: { model: A2aGatewayState }) {
                     }
                   />
                 </label>
+                <label className={styles.field}>
+                  Cookie / 凭据同步地址（可选）
+                  <Input
+                    aria-label="凭据同步地址"
+                    placeholder="http://host:8788/sync/<id>"
+                    value={draft.syncUrl ?? ""}
+                    onChange={(syncUrl) =>
+                      setDraft({ ...draft, syncUrl: syncUrl || undefined })
+                    }
+                  />
+                </label>
                 <p className={styles.muted}>
                   保存或停用时会结束旧运行环境。任务与会话保留到该运行环境停止；同一
                   Agent 的获授权调用方共享任务空间。首版通过 A2A

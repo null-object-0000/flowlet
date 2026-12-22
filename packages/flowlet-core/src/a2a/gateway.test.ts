@@ -870,6 +870,7 @@ describe("generic A2A gateway through real Host command and HTTP boundaries", ()
     );
     const config = {
       ...input("acp-fixture"),
+      syncUrl: "https://example.test/sync/test-only",
       protocol: "acp",
       upstreamToken: undefined,
       cardUrl: "",
@@ -899,10 +900,14 @@ describe("generic A2A gateway through real Host command and HTTP boundaries", ()
         (await command("get_agent_gateway_capabilities")).acpRegistration,
         true,
       );
-      assert.equal(
-        (await command("save_a2a_agent", { input: config })).protocol,
-        "acp",
-      );
+      const saved = await command("save_a2a_agent", { input: config });
+      assert.equal(saved.protocol, "acp");
+      assert.equal(saved.syncUrl, config.syncUrl);
+      assert.ok(!("syncUrlCipher" in saved));
+      const agents = await command("list_a2a_agents");
+      assert.equal(agents.find((a: { id: string }) => a.id === config.id).syncUrl, config.syncUrl);
+      const observed = a2aGateway(web.context).list(false).find(a => a.id === config.id)!;
+      assert.ok(observed && !("syncUrl" in observed) && !("syncUrlCipher" in observed));
       const credential = await command("create_a2a_key", {
         name: "ACP test",
         agentIds: [config.id],

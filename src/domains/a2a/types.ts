@@ -8,6 +8,7 @@ export interface A2aAgentInput {
   upstreamToken?: string;
   protocol?: "a2a" | "acp";
   acp?: { command: string; args: string[]; cwd: string };
+  syncUrl?: string;
 }
 export interface A2aAgent extends Omit<A2aAgentInput, "upstreamToken"> {
   endpoint: string;

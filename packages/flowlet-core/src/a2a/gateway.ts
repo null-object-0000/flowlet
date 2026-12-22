@@ -45,6 +45,8 @@ export interface A2aAgentInput {
   upstreamToken?: string;
   protocol?: "a2a" | "acp";
   acp?: AcpCommand;
+  /** Optional administrator-only credential/cookie sync URL. */
+  syncUrl?: string;
 }
 
 function inputOf(value: unknown): A2aAgentInput {
@@ -77,12 +79,24 @@ function inputOf(value: unknown): A2aAgentInput {
       i.upstreamToken.length > 8192)
   )
     throw new Error("上游 Token 无效");
+  let syncUrl: string | undefined;
+  if (i.syncUrl !== undefined && i.syncUrl !== null && i.syncUrl !== "") {
+    if (
+      typeof i.syncUrl !== "string" ||
+      /[\r\n]/.test(i.syncUrl) ||
+      i.syncUrl.length > 2048
+    )
+      throw new Error("凭据同步地址无效");
+    const parsedSync = parseHttpUrl(i.syncUrl.trim());
+    syncUrl = parsedSync.href;
+  }
   return {
     id: i.id,
     name: i.name,
     cardUrl: i.protocol === "acp" ? "" : (i.cardUrl as string),
     protocol: i.protocol === "acp" ? "acp" : "a2a",
     acp: i.protocol === "acp" ? acpCommand(i.acp) : undefined,
+    syncUrl: i.protocol === "acp" ? syncUrl : undefined,
     enabled: i.enabled,
     allowPrivateNetwork: i.allowPrivateNetwork,
     timeoutSeconds: Number(i.timeoutSeconds),
@@ -182,9 +196,12 @@ export class A2aGateway {
     await Promise.allSettled([...this.finishing]);
     await this.acp.close();
   }
-  list() {
-    return this.store.agents().map(({ tokenCipher, ...a }) => ({
+  list(includeSyncUrl = false) {
+    return this.store.agents().map(({ tokenCipher, syncUrlCipher, ...a }) => ({
       ...a,
+      ...(includeSyncUrl && syncUrlCipher
+        ? { syncUrl: this.ctx.secrets.decrypt(syncUrlCipher) }
+        : {}),
       protocol: a.protocol ?? "a2a",
       hasUpstreamToken: !!tokenCipher,
       gatewayPath: `/a2a/${a.id}`,
@@ -251,8 +268,10 @@ export class A2aGateway {
       throw new Error("已登记 Agent 不可切换接入协议；请使用新的 Agent ID");
     const inspected = await this.inspect(input);
     const token = input.protocol === "acp" ? undefined : this.token(input);
+    const { syncUrl, ...fields } = input;
     this.store.save({
-      ...input,
+      ...fields,
+      syncUrlCipher: syncUrl ? this.ctx.secrets.encrypt(syncUrl) : undefined,
       upstreamToken: undefined,
       ...inspected,
       name: input.name.trim(),
@@ -260,7 +279,7 @@ export class A2aGateway {
       updatedAt: new Date().toISOString(),
     } as A2aAgent);
     if (input.protocol === "acp") await this.acp.stop(input.id);
-    return this.list().find((a) => a.id === input.id);
+    return this.list(true).find((a) => a.id === input.id);
   }
   async remove(id: string) {
     this.store.remove(id);

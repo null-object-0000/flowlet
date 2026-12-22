@@ -75,6 +75,15 @@ export function AgentGatewayAccess({
       {config && (
         <div className={styles.form}>
           <Banner description="统一使用概览页的 Flowlet Client Token，无需另外创建调用密钥。更换 Client Token 后，模型服务与 Agent 网关同时生效。" />
+          {agent?.syncUrl && (
+            <>
+              <strong>Cookie / 凭据同步地址</strong>
+              <label className={styles.field}>
+                浏览器扩展专属同步 URL（仅管理员可见）
+                <Typography.Text copyable>{agent.syncUrl}</Typography.Text>
+              </label>
+            </>
+          )}
           <label className={styles.field}>
             Client Token
             <code style={{ overflowWrap: "anywhere" }}>

@@ -544,7 +544,9 @@ export function createWebHost(options: WebHostOptions): WebHost {
       if (!body.ok) {
         return sendText(response, body.status, body.text, { noStore: true, head: false });
       }
-      const actor = { userId:context?.identity?.userId ?? (cliToken ? auth.userDirectory?.security.cliOwner(String(cliToken.id)) ?? null : null), sessionKey:context?.sessionKey??null, credentialId:context?.credentialId??(cliToken ? String(cliToken.id) : null) };
+      const actor = {
+        canManageAgents: !context?.credentialScope && !cliToken && context?.identity?.role !== "viewer",
+        userId:context?.identity?.userId ?? (cliToken ? auth.userDirectory?.security.cliOwner(String(cliToken.id)) ?? null : null), sessionKey:context?.sessionKey??null, credentialId:context?.credentialId??(cliToken ? String(cliToken.id) : null) };
       const requestArgs = body.value && typeof body.value === "object" && !Array.isArray(body.value) ? body.value as JsonRow : {};
       const audit = permission !== "observe" && command !== "list_security_audit" && !["list_my_sessions","list_my_tokens","list_my_cli_tokens"].includes(command)
         ? auth.userDirectory?.security.audit(actor.userId,actor.credentialId,command,typeof requestArgs.id === "string" ? String(requestArgs.id) : null,"pending") : undefined;

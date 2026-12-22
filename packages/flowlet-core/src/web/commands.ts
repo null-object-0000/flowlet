@@ -619,7 +619,7 @@ export async function dispatch(ctx: WebContext, command: string, rawArgs: unknow
     case "get_agent_gateway_capabilities":
       return acpCapabilities(ctx);
     case "list_a2a_agents":
-      return a2aGateway(ctx).list();
+      return a2aGateway(ctx).list(actor?.canManageAgents === true);
     case "inspect_a2a_agent":
       return a2aGateway(ctx).inspect(args.input);
     case "save_a2a_agent":

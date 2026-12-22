@@ -17,7 +17,7 @@ export interface SecretBoxLike {
   decrypt(encoded: string): string;
 }
 
-export interface RequestActor { userId: string | null; sessionKey: string | null; credentialId: string | null }
+export interface RequestActor { canManageAgents?: boolean; userId: string | null; sessionKey: string | null; credentialId: string | null }
 
 export interface WebContext {
   storage: SqliteStorage;

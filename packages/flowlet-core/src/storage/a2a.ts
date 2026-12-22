@@ -19,6 +19,8 @@ export interface A2aAgent {
   /** Missing in old records means A2A. */
   protocol?: "a2a" | "acp";
   acp?: AcpCommand;
+  /** Optional administrator-only credential/cookie sync URL shown in the access drawer. */
+  syncUrlCipher?: string;
 }
 
 export interface A2aCall {

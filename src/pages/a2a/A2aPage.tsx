@@ -86,6 +86,7 @@ function A2aContent() {
             timeoutSeconds: agent.timeoutSeconds,
             protocol: agent.protocol ?? "a2a",
             acp: agent.acp,
+            syncUrl: agent.syncUrl,
           }
         : { ...EMPTY, id: `agent-${newA2aId().slice(0, 8)}` },
     );

@@ -732,6 +732,15 @@ describe("GitLab 客户端基础", () => {
         available: true,
       },
       {
+        id: "nexus",
+        label: "Nexus Repository（npm）",
+        baseUrlHint: "https://nexus.example.com/repository/npm-group/",
+        tokenLabel: "密码或 Basic 认证 Token",
+        usernameLabel: "用户名",
+        defaultEnvPrefix: "NEXUS",
+        available: true,
+      },
+      {
         id: "generic-aksk",
         label: "通用 AK/SK",
         baseUrlHint: "可留空；填了会额外注入 <PREFIX>_URL（例如云厂商的 endpoint）",
@@ -851,7 +860,7 @@ describe("服务凭据编排", () => {
     );
     await assert.rejects(
       () => save(ctx, inputFor(mock, { provider: "github" }) as never, false),
-      /暂不支持的服务类型：github（当前支持 gitlab、dockhand、jenkins、uptime-kuma、beszel、registry、http-bearer、generic-aksk）/,
+      /暂不支持的服务类型：github（当前支持 gitlab、dockhand、jenkins、uptime-kuma、beszel、registry、nexus、http-bearer、generic-aksk）/,
     );
     await assert.rejects(
       () => save(ctx, inputFor(mock, { baseUrl: "ftp://example.com" }) as never, false),
@@ -1246,7 +1255,7 @@ describe("Dockhand 凭据", () => {
     );
     await assert.rejects(
       () => save(ctx, { name: "x", provider: "github", baseUrl: "http://host", token: "t" } as never, false),
-      /暂不支持的服务类型：github（当前支持 gitlab、dockhand、jenkins、uptime-kuma、beszel、registry、http-bearer、generic-aksk）/,
+      /暂不支持的服务类型：github（当前支持 gitlab、dockhand、jenkins、uptime-kuma、beszel、registry、nexus、http-bearer、generic-aksk）/,
     );
   });
 });
@@ -1747,7 +1756,7 @@ describe("Registry 凭据", () => {
   it("元数据：provider 追加在 beszel 之后、supported、默认前缀 REGISTRY", () => {
     assert.deepEqual(
       providers().map((item) => item.id),
-      ["gitlab", "dockhand", "jenkins", "uptime-kuma", "beszel", "registry", "generic-aksk", "http-bearer"],
+      ["gitlab", "dockhand", "jenkins", "uptime-kuma", "beszel", "registry", "nexus", "generic-aksk", "http-bearer"],
     );
     assert.equal(isSupportedProvider("registry"), true);
     assert.equal(isSupportedProvider("github"), false);
@@ -2283,7 +2292,7 @@ describe("通用 AK/SK 凭据", () => {
   it("元数据：provider 在 registry 之后、supported、默认前缀 GENERIC", () => {
     assert.deepEqual(
       providers().map((item) => item.id),
-      ["gitlab", "dockhand", "jenkins", "uptime-kuma", "beszel", "registry", "generic-aksk", "http-bearer"],
+      ["gitlab", "dockhand", "jenkins", "uptime-kuma", "beszel", "registry", "nexus", "generic-aksk", "http-bearer"],
     );
     assert.equal(isSupportedProvider("generic-aksk"), true);
     assert.equal(defaultEnvPrefix("generic-aksk"), "GENERIC");
@@ -2367,5 +2376,53 @@ describe("通用 AK/SK 凭据", () => {
         ["GENERIC_SECRET_KEY", "sk-live-1234", "cli_token"],
       ],
     );
+  });
+});
+
+describe("Nexus Repository (npm)", () => {
+  it("转换先校验，失败保留原行，成功保留身份、前缀和兼容键", async (t) => {
+    let mode = "reject";
+    const server = createHttpServer((req, res) => {
+      const valid = req.headers.authorization === "Basic " + Buffer.from("bot:fixture").toString("base64");
+      if (req.url === "/ctx/repository/npm/-/whoami") {
+        if (mode === "identity" && valid) return res.end('{"username":"bot"}');
+        res.statusCode = mode === "reject" ? 401 : 404;
+      } else if (req.url === "/ctx/repository/npm/-/ping") {
+        res.statusCode = mode.startsWith("legacy") ? 404 : valid || mode === "public" ? 200 : 401;
+      } else if (req.url === "/ctx/service/rest/beta/repositories") {
+        const rows = [{ name: "npm", format: "npm" }];
+        if (!valid && mode === "legacy") rows.push({ name: "other", format: "npm" });
+        return res.end(JSON.stringify(rows));
+      } else res.statusCode = 400;
+      res.end();
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => { server.close(); });
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const baseUrl = `http://127.0.0.1:${address.port}/ctx/repository/npm`;
+    const ctx = makeCtx(new FakeCredentialStorage());
+    const old = await save(ctx, { name: "npm", baseUrl, provider: "generic-aksk", envPrefix: "CORP",
+      scope: "company", username: "bot", token: "fixture" }, false);
+    const input = { id: old.id, name: old.name, baseUrl, provider: "nexus", envPrefix: old.envPrefix };
+    await assert.rejects(save(ctx, input, false), /401/);
+    assert.deepEqual(list(ctx), [old]);
+    mode = "identity";
+    const updated = await save(ctx, input, false);
+    assert.equal(updated.id, old.id);
+    assert.equal(updated.scope, old.scope);
+    assert.equal(updated.baseUrl, baseUrl + "/");
+    assert.equal(updated.username, "bot");
+    assert.deepEqual(envKeys(exportCredentials(ctx)[0]!).map(([key]) => key),
+      ["CORP_URL", "CORP_USER", "CORP_PASSWORD", "CORP_SECRET_ID", "CORP_SECRET_KEY"]);
+    mode = "private";
+    assert.equal((await testCredential(ctx, old.id, false)).ok, true);
+    mode = "public";
+    assert.equal((await testCredential(ctx, old.id, false)).ok, false);
+    mode = "legacy";
+    assert.equal((await testCredential(ctx, old.id, false)).ok, true);
+    mode = "legacy-public";
+    assert.equal((await testCredential(ctx, old.id, false)).ok, false);
+    await assert.rejects(save(ctx, { ...input, baseUrl: baseUrl + "?token=test" }, false), /Nexus npm 地址/);
   });
 });

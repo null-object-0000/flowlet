@@ -113,6 +113,7 @@ const PROVIDER_LABEL = {
   jenkins: "Jenkins",
   "uptime-kuma": "Uptime Kuma",
   beszel: "Beszel",
+  nexus: "Nexus Repository（npm）",
   registry: "OCI 镜像仓库",
   "http-bearer": "通用 API（Bearer）",
   "generic-aksk": "通用 AK/SK",
@@ -180,6 +181,15 @@ const FALLBACK_PROVIDERS: CredentialProvider[] = [
     defaultEnvPrefix: "REGISTRY",
   },
   {
+    id: "nexus",
+    label: "Nexus Repository（npm）",
+    baseUrlHint: "https://nexus.example.com/repository/npm-group/",
+    tokenLabel: "密码或 Basic 认证 Token",
+    usernameLabel: "用户名",
+    defaultEnvPrefix: "NEXUS",
+    available: true,
+  },
+  {
     id: "generic-aksk",
     label: "通用 AK/SK",
     baseUrlHint: "可留空；填了会额外注入 <PREFIX>_URL",
@@ -218,6 +228,7 @@ const CHECK_ENDPOINTS: Record<CredentialProviderId, string> = {
   "uptime-kuma": "Uptime Kuma /metrics",
   beszel: "Beszel /api/collections/users/auth-with-password",
   // 标准 Registry V2 认证流程（Basic → WWW-Authenticate Bearer 质询 → token → 重试）。
+  nexus: "Nexus npm GET /-/whoami（不支持时对照校验 /-/ping）",
   registry: "镜像仓库 GET /v2/",
   // 通用 Bearer：带 token 打一次、不带 token 再打一次做对照。
   "http-bearer": "所填地址（带 token 与不带 token 各一次）",
@@ -241,6 +252,7 @@ const KNOWN_PROVIDER_IDS = [
   "uptime-kuma",
   "beszel",
   "registry",
+  "nexus",
   "http-bearer",
   "generic-aksk",
 ] as const satisfies readonly CredentialProviderId[];
@@ -262,7 +274,7 @@ function usernameLabelFor(provider: CredentialProvider): string | null {
   const label = provider.usernameLabel?.trim();
   if (label) return label;
   if (provider.id === "beszel") return "邮箱";
-  return provider.id === "jenkins" || provider.id === "registry" ? "用户名" : null;
+  return provider.id === "nexus" || provider.id === "jenkins" || provider.id === "registry" ? "用户名" : null;
 }
 
 /** 身份字段输入框的 placeholder。 */
@@ -270,6 +282,8 @@ function usernamePlaceholderFor(providerId: string): string {
   switch (providerId) {
     case "beszel":
       return "例如：you@example.com";
+    case "nexus":
+      return "例如：npm-user";
     case "registry":
       // 允许 $ + _ -，便于粘贴 robot account 这类用户名。
       return "例如：robot$project+name";
@@ -283,6 +297,10 @@ function usernameHintFor(providerId: string): string {
   switch (providerId) {
     case "beszel":
       return "Beszel 没有长期 API Token：保存时会用邮箱 + 密码换取短期 token；编辑时留空表示保持原邮箱。";
+    case "nexus":
+      return "填写 npm 仓库地址，使用 Basic 认证。";
+    case "generic-aksk":
+      return "填写两段式密钥中的 SecretId。";
     case "registry":
       return "保存时请求镜像仓库的 /v2/ 接口验证登录（标准 Registry V2）；编辑时留空表示保持原用户名。";
     default:
@@ -304,6 +322,8 @@ function tokenPlaceholderFor(provider: CredentialProviderId, editing: boolean): 
       return "粘贴 API Key（仅用于 /metrics 只读）";
     case "beszel":
       return "粘贴 Beszel 登录密码";
+    case "nexus":
+      return "粘贴密码或 Basic 认证 Token";
     case "registry":
       return "粘贴密码或 Token（与用户名一起用于 docker login）";
     case "http-bearer":
@@ -983,6 +1003,14 @@ export function CredentialsPage() {
                   )
                 }
               />
+              {draft.id && draft.provider === "generic-aksk" && providerOptions.some(option => option.id === "nexus" && option.available) && (
+                <Button size="small" theme="borderless" onClick={() => {
+                  setFormError("");
+                  setDraft({ ...draft, provider: "nexus" });
+                }}>
+                  {t("转换为 Nexus Repository（npm）")}
+                </Button>
+              )}
               <Typography.Text type="tertiary">{t(selectedProvider.tokenLabel)}</Typography.Text>
             </div>
             {selectedUsernameLabel !== null && (
@@ -1054,6 +1082,11 @@ export function CredentialsPage() {
                   )}
                 </div>
               ) : null}
+              {draft.provider === "nexus" && !envPrefixInvalid && (
+                <Typography.Text type="tertiary" size="small">
+                  {t("同步后安装依赖")} <code>flowlet nexus npm --prefix={previewPrefix} -- ci</code>
+                </Typography.Text>
+              )}
               {envPrefixInvalid ? (
                 <Typography.Text type="danger" size="small">
                   {t("环境前缀只能包含字母、数字和下划线，且以字母开头（最长 {max} 个字符）", {
@@ -1071,7 +1104,7 @@ export function CredentialsPage() {
             </div>
             <div className={styles.field}>
               <div className={styles.fieldLabelRow}>
-                <label>{t("Token")}</label>
+                <label>{t(draft.provider === "nexus" ? "密码或 Basic 认证 Token" : "Token")}</label>
                 {editingCredentialId !== undefined &&
                   (revealedToken === null ? (
                     <Button

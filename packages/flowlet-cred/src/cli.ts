@@ -15,8 +15,9 @@ import { a2aCommand, A2A_USAGE } from "./a2a-command.ts";
 import { acpCommand, ACP_USAGE } from "./acp-command.ts";
 import { modelApiCommand, MODEL_API_USAGE } from "./model-api-command.ts";
 import { spawn, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { hostname } from "node:os";
+import { join } from "node:path";
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs";
+import { tmpdir, hostname } from "node:os";
 import { Agent, request } from "undici";
 
 import {
@@ -132,6 +133,9 @@ Uptime Kuma（Prometheus /metrics 只读，Basic 空用户名 + API Key）：
   flowlet uptime-kuma env [--profile=TW]                                输出 {PREFIX}_URL / {PREFIX}_API_KEY
   flowlet uptime-kuma clear [--profile=TW]                              移除对应前缀的 Uptime Kuma 凭据
   （2.x 没有监控管理 REST API：API Key 只用于指标鉴权，不能创建/暂停监控）
+
+Nexus Repository（npm，先用 flowlet pull 同步）：
+  flowlet nexus npm [--prefix=NEXUS] -- ci    使用临时 .npmrc 运行 npm，退出后清理
 
 OCI 镜像仓库（Docker Registry HTTP API V2 / OCI Distribution，用户名 + 密码/token）：
   flowlet registry set --url=hub.example.com --user=NAME [--profile=NA]  token 从 stdin 读取并校验
@@ -410,6 +414,8 @@ async function run(argv: string[]): Promise<number> {
       return beszelCommand(rest);
     case "uptime-kuma":
       return uptimeKumaCommand(rest);
+    case "nexus":
+      return nexusNpm(rest);
     case "registry":
       return registryCommand(rest);
     case "http-bearer":
@@ -527,6 +533,45 @@ function parseRunArgs(args: string[]): RunArgs {
     throw new Error("run 需要指定要执行的命令，例如：flowlet run --with=GITHUB_PAT -- gh pr list");
   }
   return { keys, command };
+}
+
+function nexusNpm(args: string[]): number {
+  const separator = args.indexOf("--");
+  if (args[0] !== "npm" || !(separator === 1 || (separator === 2 && args[1]?.startsWith("--prefix="))) ||
+      separator === args.length - 1) {
+    throw new Error("用法：flowlet nexus npm [--prefix=NEXUS] -- ci");
+  }
+  const prefix = (args[1] === "--" ? "NEXUS" : args[1]!.slice("--prefix=".length)).toUpperCase();
+  if (!/^[A-Z][A-Z0-9_]{0,23}$/.test(prefix)) throw new Error("无效的 Nexus 环境前缀");
+  const store = openStore();
+  const read = (suffix: string) => {
+    const key = prefix + "_" + suffix;
+    const value = store.get(key);
+    if (!value) throw new Error(`缺少 ${key}，请先运行 flowlet pull`);
+    return value;
+  };
+  const raw = read("URL");
+  const url = URL.parse(raw);
+  if (!url || !["https:", "http:"].includes(url.protocol) || url.username || url.password ||
+      /[?#]/.test(url.href) || !/^(?:\/[\w.~-]+)*\/repository\/[\w.~-]+\/?$/.test(url.pathname)) {
+    throw new Error("无效的 Nexus npm 仓库地址");
+  }
+  url.pathname = url.pathname.replace(/\/$/, "") + "/";
+  const auth = Buffer.from(read("USER") + ":" + read("PASSWORD")).toString("base64");
+  const dir = mkdtempSync(join(tmpdir(), "flowlet-npm-"));
+  try {
+    const file = join(dir, ".npmrc");
+    writeFileSync(file, `registry=${url.href}\n//${url.host}${url.pathname}:_auth=${auth}\n`, { mode: 0o600 });
+    const env = { ...process.env };
+    for (const key of Object.keys(env)) {
+      if (/^npm_config_(registry|userconfig)$/i.test(key)) delete env[key];
+    }
+    env.npm_config_userconfig = file;
+    env.npm_config_registry = url.href;
+    return runChild("npm", args.slice(separator + 1), env);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 function runCommand(args: string[]): number {
@@ -652,6 +697,7 @@ const PROVIDER_DEFAULT_PREFIX: Record<string, string> = {
   jenkins: "JENKINS",
   beszel: "BESZEL",
   "uptime-kuma": "UPTIME_KUMA",
+  nexus: "NEXUS",
   registry: "REGISTRY",
   "http-bearer": "HTTP_BEARER",
   "generic-aksk": "GENERIC",
@@ -690,6 +736,16 @@ function envKeys(entry: ServiceCredentialExport): Array<[string, string, string]
       [`${prefix}_HOST`, registryHost(entry.baseUrl), "service"],
       [`${prefix}_USER`, username, "service"],
       [`${prefix}_TOKEN`, entry.token, "cli_token"],
+    ];
+  }
+  if (entry.provider === "nexus") {
+    return [
+      [`${prefix}_URL`, entry.baseUrl, "service"],
+      [`${prefix}_USER`, entry.username ?? "", "service"],
+      [`${prefix}_PASSWORD`, entry.token, "cli_token"],
+      // 兼容原先以通用 AK/SK 保存的 Nexus 脚本。
+      [`${prefix}_SECRET_ID`, entry.username ?? "", "service"],
+      [`${prefix}_SECRET_KEY`, entry.token, "cli_token"],
     ];
   }
   // 通用 AK/SK：两段式（SecretId 在 username、SecretKey 在 token），地址可选。

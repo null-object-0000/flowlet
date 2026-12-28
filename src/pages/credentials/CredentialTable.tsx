@@ -16,6 +16,7 @@ const serviceIcons = {
   gitlab: IconGitlabLogo,
   dockhand: IconLayers,
   jenkins: IconTerminal,
+  nexus: IconBox,
   registry: IconBox,
   beszel: IconServer,
   "uptime-kuma": IconActivity,

@@ -6,6 +6,7 @@ export type CredentialProviderId =
   | "jenkins"
   | "uptime-kuma"
   | "beszel"
+  | "nexus"
   | "registry"
   | "http-bearer"
   | "generic-aksk";

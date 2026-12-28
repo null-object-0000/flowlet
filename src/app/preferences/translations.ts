@@ -2031,6 +2031,13 @@ const english: Record<string, string> = {
   "生成的环境变量：{keys}；请填写完整前缀（如 {example}），同一服务的多实例需使用不同前缀。":
     "Environment variables: {keys}. Enter the full prefix (e.g. {example}); multiple instances of the same service need different prefixes.",
   "用户名": "Username",
+  "转换为 Nexus Repository（npm）": "Convert to Nexus Repository (npm)",
+  "密码或 Basic 认证 Token": "Password or Basic authentication token",
+  "粘贴密码或 Basic 认证 Token": "Paste a password or Basic authentication token",
+  "例如：npm-user": "e.g. npm-user",
+  "填写两段式密钥中的 SecretId。": "Enter the SecretId of the key pair.",
+  "填写 npm 仓库地址，使用 Basic 认证。": "Enter the npm repository URL and use Basic authentication.",
+  "同步后安装依赖": "Install dependencies after syncing",
   "例如：jenkins-user": "e.g. jenkins-user",
   "API Token（Jenkins 用户设置 → API Token）": "API Token (Jenkins user settings → API Token)",
   "粘贴 API Token（与用户名一起使用）": "Paste the API Token (used with the username)",

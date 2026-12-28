@@ -11,6 +11,7 @@ const FALLBACK_DEFAULT_ENV_PREFIX: Record<string, string> = {
   jenkins: "JENKINS",
   "uptime-kuma": "UPTIME_KUMA",
   beszel: "BESZEL",
+  nexus: "NEXUS",
   registry: "REGISTRY",
   "http-bearer": "HTTP_BEARER",
   "generic-aksk": "GENERIC",
@@ -39,6 +40,7 @@ export type ProviderEnvKeys = {
    */
   user: string | null;
   /** 密钥类键：默认 `{PREFIX}_TOKEN`；Beszel 存登录密码，因此是 `{PREFIX}_PASSWORD`。 */
+  aliases?: string[];
   token: string;
 };
 
@@ -54,6 +56,11 @@ export type ProviderEnvKeys = {
  */
 export function envKeysForProvider(prefix: string, providerId: string, baseUrl?: string): ProviderEnvKeys {
   switch (providerId) {
+    case "nexus":
+      return {
+        url: `${prefix}_URL`, user: `${prefix}_USER`, token: `${prefix}_PASSWORD`,
+        aliases: [`${prefix}_SECRET_ID`, `${prefix}_SECRET_KEY`],
+      };
     case "generic-aksk":
       return {
         url: baseUrl?.trim() ? `${prefix}_URL` : null,
@@ -77,7 +84,7 @@ export function envKeysForProvider(prefix: string, providerId: string, baseUrl?:
 
 /** 有序的环境变量名列表（用于预览/tooltip；过滤掉该 provider 不适用的键）。 */
 export function envKeyList(keys: ProviderEnvKeys): string[] {
-  return [keys.url, keys.user, keys.token].filter((key): key is string => Boolean(key));
+  return [keys.url, keys.user, keys.token, ...(keys.aliases ?? [])].filter((key): key is string => Boolean(key));
 }
 
 /** provider 的默认前缀；服务端 `defaultEnvPrefix` 缺失时按 id 兜底。 */

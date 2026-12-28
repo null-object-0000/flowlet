@@ -1559,3 +1559,33 @@ describe("模型 API 接入", () => {
     }
   });
 });
+
+it("Nexus pull 兼容旧变量，npm 配置限定仓库路径并在失败后清理", async () => {
+  const dir = tempDir();
+  const baseUrl = "https://example.com:8443/ctx/repository/npm/";
+  const web = await startMock({ mode: "flowlet-web", entries: [{
+    name: "repo", provider: "nexus", username: "bot", token: "fixture", baseUrl, envPrefix: "CORP",
+  }] });
+  const pulled = cli(dir, ["pull", `--server=${web.baseUrl}`, `--token=${ADMIN_TOKEN}`]);
+  assert.equal(pulled.status, 0, pulled.stderr);
+  assert.ok(!pulled.stdout.includes("fixture"));
+  const values = JSON.parse(cli(dir, ["export", "--format=json"]).stdout);
+  assert.equal(values.CORP_SECRET_ID, "bot");
+  assert.equal(values.CORP_SECRET_KEY, "fixture");
+  const npm = path.join(dir, "npm");
+  writeFileSync(npm, `#!/usr/bin/env node
+const fs = require("node:fs");
+const file = process.env.npm_config_userconfig;
+console.log(file);
+if (process.argv[2] !== "ci" || process.env.npm_config_registry !== "${baseUrl}") process.exit(2);
+if ((fs.statSync(file).mode & 0o777) !== 0o600) process.exit(3);
+if (fs.readFileSync(file, "utf8") !== "registry=${baseUrl}\\n//example.com:8443/ctx/repository/npm/:_auth=${Buffer.from("bot:fixture").toString("base64")}\\n") process.exit(4);
+process.exit(7);
+`, { mode: 0o700 });
+  const result = cli(dir, ["nexus", "npm", "--prefix=CORP", "--", "ci"], {
+    env: { PATH: dir + path.delimiter + process.env.PATH },
+  });
+  assert.equal(result.status, 7, result.stderr);
+  assert.ok(result.stdout.includes("flowlet-npm-"));
+  assert.ok(!existsSync(result.stdout.trim()));
+});

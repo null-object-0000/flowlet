@@ -392,3 +392,27 @@ flowlet doctor   # 权限、重复键、缺元数据
 `登录已过期或被撤销，请重新 flowlet login --server=…`，重新走一次 login；不要在 OIDC-only
 实例上尝试 `--token` / `FLOWLET_ADMIN_TOKEN`（必然 401）。服务端撤销入口在
 「服务凭据 → 本机接入 → 已授权的 CLI」。
+
+## Nexus Repository（npm）
+
+在「服务凭据」选择 Nexus Repository（npm），填写完整仓库地址（例如
+`https://nexus.example.com/repository/npm-group/`）、用户名和密码或支持 Basic 认证的
+Token。已有的通用 AK/SK 可在编辑器点击「转换为 Nexus Repository（npm）」，
+确认 SecretId 是用户名、SecretKey 是对应密码后保存。校验失败会保留原记录。
+保存和手动测试均请求仓库下的 `-/whoami`，返回 404/405 时改用 `-/ping`，
+仅在匿名请求被拒绝且认证请求成功时通过。若两者都不支持，旧版 Nexus 可通过
+`service/rest/beta/repositories` 核对登录前后的权限差异和目标 npm 仓库可见性。
+此校验不代表有发布权限。
+
+更新本机 CLI 后运行：
+
+```bash
+flowlet pull --server=<Flowlet地址>
+flowlet nexus npm -- ci
+flowlet nexus npm --prefix=CORP_NPM -- view @company/package version
+```
+
+默认前缀为 `NEXUS`。同步写入 `_URL`、`_USER`、`_PASSWORD`，同时提供
+`_SECRET_ID`、`_SECRET_KEY` 兼容旧脚本。把 `--` 后的参数直接传给 npm。
+临时用户配置文件权限为 0600，认证信息只绑定到对应仓库路径，命令结束后删除。
+不会修改用户或项目的 `.npmrc`。只对可信项目运行，安装脚本可读取临时配置。

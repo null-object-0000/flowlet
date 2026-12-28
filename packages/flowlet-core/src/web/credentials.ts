@@ -4,6 +4,7 @@
 // 明文只在保存/校验/导出时短暂出现在内存中；落库的是 SecretBox 密文 + 展示掩码。
 // 存储读写全部走 node-storage 的 5 个方fal（snake_case ServiceCredentialRow）；
 // 本模块不写 SQL。
+import { checkNexus, normalizeNexusUrl } from "./nexus.ts";
 import { randomUUID } from "node:crypto";
 
 import type { JsonRow } from "../types.ts";
@@ -44,6 +45,7 @@ export const PROVIDER_DOCKHAND = "dockhand";
 export const PROVIDER_JENKINS = "jenkins";
 export const PROVIDER_BESZEL = "beszel";
 export const PROVIDER_UPTIME_KUMA = "uptime-kuma";
+export const PROVIDER_NEXUS = "nexus";
 export const PROVIDER_REGISTRY = "registry";
 export const PROVIDER_HTTP_BEARER = "http-bearer";
 /** 通用两段式凭据（SecretId + SecretKey），如云厂商 AK/SK。 */
@@ -107,8 +109,7 @@ export interface ServiceCredentialInput {
   name: string;
   provider: string;
   baseUrl: string;
-  /** Jenkins 用户名 / Beszel 登录邮箱 / OCI 镜像仓库用户名；仅 jenkins、beszel、registry 生效，
-   * 其它 provider 忽略，编辑时为空表示保留原值。 */
+  /** 按服务类型提供用户名、邮箱或 SecretId，编辑时留空可沿用原值。 */
   username?: string | null;
   token?: string;
   /** 环境别名（Env 前缀）；空/NULL → provider 默认前缀。 */
@@ -222,6 +223,15 @@ export function providers(): CredentialProvider[] {
       available: true,
     },
     {
+      id: PROVIDER_NEXUS,
+      label: "Nexus Repository（npm）",
+      baseUrlHint: "https://nexus.example.com/repository/npm-group/",
+      tokenLabel: "密码或 Basic 认证 Token",
+      usernameLabel: "用户名",
+      defaultEnvPrefix: "NEXUS",
+      available: true,
+    },
+    {
       id: PROVIDER_GENERIC_PAIR,
       label: "通用 AK/SK",
       baseUrlHint: "可留空；填了会额外注入 <PREFIX>_URL（例如云厂商的 endpoint）",
@@ -249,6 +259,7 @@ export function isSupportedProvider(provider: string): boolean {
     provider === PROVIDER_JENKINS ||
     provider === PROVIDER_UPTIME_KUMA ||
     provider === PROVIDER_BESZEL ||
+    provider === PROVIDER_NEXUS ||
     provider === PROVIDER_REGISTRY ||
     provider === PROVIDER_HTTP_BEARER ||
     provider === PROVIDER_GENERIC_PAIR
@@ -261,6 +272,7 @@ function normalizeProviderBaseUrl(provider: string, raw: string): string {
   if (provider === PROVIDER_JENKINS) return normalizeJenkinsBaseUrl(raw);
   if (provider === PROVIDER_UPTIME_KUMA) return normalizeUptimeKumaBaseUrl(raw);
   if (provider === PROVIDER_BESZEL) return normalizeBeszelBaseUrl(raw);
+  if (provider === PROVIDER_NEXUS) return normalizeNexusUrl(raw);
   if (provider === PROVIDER_REGISTRY) return normalizeRegistryUrl(raw);
   if (provider === PROVIDER_HTTP_BEARER) return normalizeHttpBearerBaseUrl(raw);
   if (provider === PROVIDER_GENERIC_PAIR) return raw.trim() === "" ? "" : normalizeBaseUrl(raw);
@@ -275,6 +287,7 @@ export function defaultEnvPrefix(provider: string): string {
   if (provider === PROVIDER_JENKINS) return "JENKINS";
   if (provider === PROVIDER_UPTIME_KUMA) return "UPTIME_KUMA";
   if (provider === PROVIDER_BESZEL) return "BESZEL";
+  if (provider === PROVIDER_NEXUS) return "NEXUS";
   if (provider === PROVIDER_REGISTRY) return "REGISTRY";
   if (provider === PROVIDER_HTTP_BEARER) return "HTTP_BEARER";
   if (provider === PROVIDER_GENERIC_PAIR) return "GENERIC";
@@ -621,6 +634,11 @@ function normalizeUsername(
   raw: string | null | undefined,
   existing: JsonRow | null,
 ): string | null {
+  if (provider === PROVIDER_NEXUS) {
+    const user = raw?.trim() || String(existing?.username ?? "").trim();
+    if (!user || /[:\r\n]/.test(user)) fail("请填写有效的 Nexus 用户名");
+    return user;
+  }
   if (provider === PROVIDER_REGISTRY) {
     return normalizeRegistryUsername(
       raw,
@@ -686,7 +704,7 @@ export async function save(
   if ([...name].length > 64) fail("凭据名称不能超过 64 个字符");
   if (!isSupportedProvider(input.provider)) {
     fail(
-      `暂不支持的服务类型：${input.provider}（当前支持 gitlab、dockhand、jenkins、uptime-kuma、beszel、registry、http-bearer、generic-aksk）`,
+      `暂不支持的服务类型：${input.provider}（当前支持 gitlab、dockhand、jenkins、uptime-kuma、beszel、registry、nexus、http-bearer、generic-aksk）`,
     );
   }
   let baseUrl: string;
@@ -726,7 +744,6 @@ export async function save(
   } else {
     return fail("新建凭据时必须填写 token");
   }
-  // 只有 jenkins / beszel 使用 username 列；其它 provider 一律落 NULL。
   // 编辑时传空表示保留原行用户名/邮箱。
   const username = normalizeUsername(input.provider, input.username, existing);
 
@@ -794,6 +811,8 @@ function checkCredential(
       return checkUptimeKuma(baseUrl, token, insecure);
     case PROVIDER_BESZEL:
       return checkBeszel(baseUrl, username ?? "", token, insecure);
+    case PROVIDER_NEXUS:
+      return checkNexus(baseUrl, username ?? "", token, insecure);
     case PROVIDER_REGISTRY:
       return checkRegistry(baseUrl, username ?? "", token, insecure);
     case PROVIDER_GENERIC_PAIR:
@@ -930,6 +949,16 @@ export function envKeys(item: ServiceCredentialExport): Array<[string, string, s
       [`${prefix}_HOST`, registryHost(item.baseUrl), "service"],
       [`${prefix}_USER`, item.username ?? "", "service"],
       [`${prefix}_TOKEN`, item.token, "cli_token"],
+    ];
+  }
+  if (item.provider === PROVIDER_NEXUS) {
+    return [
+      [`${prefix}_URL`, item.baseUrl, "service"],
+      [`${prefix}_USER`, item.username ?? "", "service"],
+      [`${prefix}_PASSWORD`, item.token, "cli_token"],
+      // 兼容原先以通用 AK/SK 保存的 Nexus 脚本。
+      [`${prefix}_SECRET_ID`, item.username ?? "", "service"],
+      [`${prefix}_SECRET_KEY`, item.token, "cli_token"],
     ];
   }
   // 通用 AK/SK：两段式，SecretId 在 username 列、SecretKey 在 token 列。

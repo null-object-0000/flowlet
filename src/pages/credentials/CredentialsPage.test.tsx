@@ -734,6 +734,26 @@ describe("CredentialsPage registry provider", () => {
     expect(screen.getByText("@robot$project+pull")).toBeInTheDocument();
   });
 
+  it("converts an AK/SK draft to Nexus without reading the stored password", async () => {
+    const old = { ...credentials[2], name: "Company npm", provider: "generic-aksk",
+      baseUrl: "https://repo.example.com/repository/npm/", username: "bot", envPrefix: "CORP" };
+    commands.list.mockResolvedValue([old]);
+    commands.listProviders.mockResolvedValue([...providers,
+      { id: "generic-aksk", label: "AK/SK", usernameLabel: "SecretId", available: true },
+      { id: "nexus", label: "Nexus Repository", usernameLabel: "用户名", available: true },
+    ]);
+    commands.save.mockResolvedValue({ ...old, provider: "nexus" });
+    renderPage();
+    await screen.findByText("Company npm");
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Nexus Repository/ }));
+    expect(screen.getByText(/CORP_URL \/ CORP_USER \/ CORP_PASSWORD \/ CORP_SECRET_ID \/ CORP_SECRET_KEY/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Save and verify/ }));
+    await waitFor(() => expect(commands.save).toHaveBeenCalledWith(expect.objectContaining({
+      id: old.id, username: "bot", envPrefix: "CORP", provider: "nexus", token: undefined,
+    })));
+  });
+
   it("offers OCI 镜像仓库 in the provider dropdown and previews HOST / USER / TOKEN", async () => {
     // 排除已占用的 REGISTRY 前缀，验证新建时的默认前缀就是 REGISTRY。
     commands.list.mockResolvedValue(credentials.filter((credential) => credential.provider !== "registry"));
@@ -869,6 +889,7 @@ describe("asCredentialProviderId", () => {
       "uptime-kuma",
       "beszel",
       "registry",
+      "nexus",
       "http-bearer",
     ] as const) {
       expect(asCredentialProviderId(id)).toBe(id);
